@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless checks of the simulation rules.
 ## Run from the project folder: godot --headless --path . -s tests/test_sim.gd
+## To run only some parts, name them at the end: -- nights murks
 
 var _failed := 0
 
@@ -54,12 +55,30 @@ func _loop(sim: Sim, s: Sim.Settler, places: Array[Sim.Place]) -> void:
 
 
 # A game under way: the first settler has the food and water loop, and a fire stands by the stockpile.
-func _settled(map_seed: int) -> Sim:
+# Strangers keep away unless asked for, so that a check knows who is there.
+func _settled(map_seed: int, strangers := false) -> Sim:
 	var sim := Sim.new(map_seed)
 	_loop(sim, sim.settlers[0], [_of_kind(sim, Sim.Kind.BERRY, sim.stockpile)[0], sim.stockpile, _of_kind(sim, Sim.Kind.SPRING, sim.stockpile)[0], sim.stockpile])
 	sim.store[Sim.Item.WOOD] = 5
 	sim.build(Sim.Kind.FIRE, 10, 13)
+	if not strangers:
+		sim._welcomed_on = 1000000
 	return sim
+
+
+# Puts up a house with a settler already in it, whose knack is of no use to the checks.
+func _housed(sim: Sim, x: int, y: int) -> Sim.Settler:
+	sim.store[Sim.Item.PLANKS] += 8
+	var house := sim.build(Sim.Kind.HOUSE, x, y)
+	var s := sim._add_settler(Sim.Knack.GREEN_THUMB)
+	s.home = house
+	s.pos = house.doorstep()
+	return s
+
+
+func _fed(sim: Sim) -> void:
+	for item in sim.store.size():
+		sim.store[item] = 50
 
 
 func _print_map(sim: Sim) -> void:
@@ -73,11 +92,14 @@ func _print_map(sim: Sim) -> void:
 
 
 func _run() -> void:
-	_check_opening()
-	_check_days()
-	_check_nights()
-	_check_rooms()
-	_check_murks()
+	var parts := {
+		"opening": _check_opening, "days": _check_days, "nights": _check_nights, "rooms": _check_rooms,
+		"murks": _check_murks, "newcomers": _check_newcomers, "strangers": _check_strangers, "knacks": _check_knacks,
+	}
+	var only := OS.get_cmdline_user_args()
+	for part: String in parts:
+		if only.is_empty() or only.has(part):
+			parts[part].call()
 
 
 func _check_opening() -> void:
@@ -85,7 +107,7 @@ func _check_opening() -> void:
 	_print_map(sim)
 	var ada := sim.settlers[0]
 	var home := sim.stockpile
-	_check("one settler at start, with a house", sim.settlers.size() == 1 and ada.home != null and ada.home.kind == Sim.Kind.HOUSE and ada.home.move_in <= 0.0)
+	_check("one settler at start, with a house", sim.settlers.size() == 1 and ada.home != null and ada.home.kind == Sim.Kind.HOUSE)
 	_check("nothing is automated yet", ada.routine.is_empty() and sim.time == 0.0 and sim.wear.count(0.0) == sim.wear.size())
 	_check("there is no fire yet", not sim.buildings.any(func(b: Sim.Place) -> bool: return b.kind == Sim.Kind.FIRE))
 	sim.step(Sim.STEP)
@@ -137,16 +159,13 @@ func _check_days() -> void:
 
 	_check("a food and water loop has no warnings", range(4).all(func(i: int) -> bool: return sim.stop_plan(ada, i)[1] == ""))
 
-	# houses bring the next settlers
-	sim.store[Sim.Item.PLANKS] = 16
-	var house := sim.build(Sim.Kind.HOUSE, 16, 11)
-	_check("house built and paid for", house != null and sim.store[Sim.Item.PLANKS] == 8)
-	_check("second house built", sim.build(Sim.Kind.HOUSE, 7, 10) != null and sim.store[Sim.Item.PLANKS] == 0)
-	_check("house is not a stop", not sim.can_stop(house) and not sim.add_stop(ada, house))
+	# two more settlers
+	var bram := _housed(sim, 16, 11)
+	_check("house built and paid for", bram.home != null and sim.store[Sim.Item.PLANKS] == 0)
+	_check("house is not a stop", not sim.can_stop(bram.home) and not sim.add_stop(ada, bram.home))
+	var cleo := _housed(sim, 7, 10)
 	_advance(sim, 4)
-	_check("two settlers move in", sim.settlers.size() == 3, sim.settlers[-1].name)
-	var bram := sim.settlers[1]
-	var cleo := sim.settlers[2]
+	_check("a house alone brings nobody", sim.settlers.size() == 3)
 	_check("Bram is idle", bram.status == Sim.Status.IDLE)
 
 	# gather loop
@@ -379,24 +398,19 @@ func _check_nights() -> void:
 	_live(sim, 26)
 	_check("and gets up when rested, without waiting for morning", not ada.homebound and sim.phase() == Sim.Phase.DAY, ada.note)
 
-	# every new house is a home for its own settler
+	# everyone sleeps in their own house
 	_live_until(sim, Sim.Phase.DAY)
-	sim.store[Sim.Item.PLANKS] = 8
-	var house := sim.build(Sim.Kind.HOUSE, 7, 10)
-	_live(sim, 4)
-	var bram := sim.settlers[1]
+	var bram := _housed(sim, 7, 10)
 	_live_until(sim, Sim.Phase.NIGHT)
 	_live(sim, 2)
-	_check("the next settler sleeps in the new house", bram.home == house and bram.status == Sim.Status.ASLEEP and bram.pos.distance_to(house.bed()) < 0.1, bram.note)
+	_check("the next settler sleeps in the new house", bram.status == Sim.Status.ASLEEP and bram.pos.distance_to(bram.home.bed()) < 0.1 and bram.home != ada.home, bram.note)
 
 
 func _check_murks() -> void:
 	# many nights with settlers all over the map: murks lurk, but never act inside the light
 	var sim := _settled(7)
 	for at: Vector2i in [Vector2i(7, 10), Vector2i(16, 11), Vector2i(11, 17)]:
-		sim.store[Sim.Item.PLANKS] = 8
-		sim.build(Sim.Kind.HOUSE, at.x, at.y)
-	_live(sim, 4)
+		_housed(sim, at.x, at.y)
 	var trees := _of_kind(sim, Sim.Kind.TREE, sim.beacon)
 	for i in range(1, sim.settlers.size()):
 		_loop(sim, sim.settlers[i], [trees[i], sim.stockpile])
@@ -447,8 +461,7 @@ func _check_rooms() -> void:
 	var sim := _settled(7)
 	var spots: Array[Vector2i] = [Vector2i(7, 10), Vector2i(16, 11), Vector2i(11, 17)]
 	for at in spots:
-		sim.store[Sim.Item.PLANKS] = 8
-		_check("a house fits at %s" % at, sim.build(Sim.Kind.HOUSE, at.x, at.y) != null)
+		_check("a house fits at %s" % at, _housed(sim, at.x, at.y).home != null)
 	var first: Sim.Place = sim.settlers[0].home
 	sim.store[Sim.Item.PLANKS] = 100
 	sim.store[Sim.Item.WOOD] = 100
@@ -500,3 +513,146 @@ func _check_rooms() -> void:
 		length += here.distance_to(turn)
 		here = turn
 	_check("the way round a house is short", here == b and length > a.distance_to(b) and length < 8.0, "%.1f tiles instead of %.1f" % [length, a.distance_to(b)])
+
+
+func _check_newcomers() -> void:
+	# no fire, no strangers
+	var sim := Sim.new(7)
+	_live(sim, Sim.CYCLE * 2)
+	_check("without a fire nobody comes", sim.settlers.size() == 1)
+
+	# the first evening by a burning fire
+	sim = _settled(7, true)
+	_fed(sim)
+	_live(sim, Sim.DAY_SECONDS - 1.0)
+	_check("nobody comes before dusk", sim.settlers.size() == 1)
+	_live(sim, 1.5)
+	var bram := sim.settlers[-1]
+	_check("a stranger sets out at dusk", sim.settlers.size() == 2 and bram.arriving and bram.home == null, bram.note)
+	_live_until(sim, Sim.Phase.NIGHT)
+	_live(sim, 4)
+	var fire := sim.buildings[-1]
+	_check("and sleeps by the fire, in the light even of embers", bram.status == Sim.Status.ASLEEP and bram.pos.distance_to(bram.camp) < 0.1 and bram.camp.distance_to(fire.centre()) < Sim.EMBER_RADIUS, "%s, %.1f tiles from it" % [bram.note, bram.camp.distance_to(fire.centre())])
+	_check("nothing can be built on a bedroll", not sim.can_place(Sim.Kind.LANTERN, floori(bram.camp.x), floori(bram.camp.y)))
+	_live_until(sim, Sim.Phase.DAY)
+	_live(sim, 5)
+	_check("in the morning the newcomer waits for a routine", bram.status == Sim.Status.IDLE, bram.note)
+	var trees := _of_kind(sim, Sim.Kind.TREE, sim.stockpile)
+	_loop(sim, bram, [trees[0], sim.stockpile])
+	_live(sim, 30)
+	_check("and works without having a house", bram.status in [Sim.Status.WALKING, Sim.Status.WORKING] and not bram.homebound, bram.note)
+	_live_until(sim, Sim.Phase.NIGHT)
+	_live(sim, 5)
+	_check("nobody new comes while someone has no house", sim.settlers.size() == 2)
+
+	# a house for the camper, and room for the next
+	_live_until(sim, Sim.Phase.DAY)
+	_live(sim, 5)
+	var house := sim.build(Sim.Kind.HOUSE, 16, 11)
+	_live(sim, 1)
+	_check("a camper moves into the new house", bram.home == house)
+	_live_until(sim, Sim.Phase.NIGHT)
+	_live(sim, 25)
+	_check("and sleeps there", bram.status == Sim.Status.ASLEEP and bram.pos.distance_to(house.bed()) < 0.1, bram.note)
+	var cleo := sim.settlers[-1]
+	_check("which lets the next stranger come", sim.settlers.size() == 3 and cleo.home == null and cleo.status == Sim.Status.ASLEEP, cleo.note)
+
+	# a house that stands ready
+	_live_until(sim, Sim.Phase.DAY)
+	_live(sim, 5)
+	sim.build(Sim.Kind.HOUSE, 7, 10)
+	_fed(sim)
+	var ready := sim.build(Sim.Kind.HOUSE, 11, 17)
+	_live_until(sim, Sim.Phase.NIGHT)
+	_live(sim, 6)
+	var dov := sim.settlers[-1]
+	_check("a stranger goes straight to an empty house", sim.settlers.size() == 4 and dov.home == ready and dov.status == Sim.Status.ASLEEP, dov.note)
+
+	# under the finished beacon strangers still come
+	sim.beacon.done = true
+	_fed(sim)
+	_live_until(sim, Sim.Phase.DAY)
+	_live_until(sim, Sim.Phase.NIGHT)
+	_check("the finished beacon draws them too", sim.settlers.size() == 5)
+
+
+# Many maps, two weeks each, and a house for every camper: all arrive unharmed.
+func _check_strangers() -> void:
+	var came := 0
+	var caught := 0
+	var latest := 0.0
+	for map_seed in range(1, 6):
+		var sim := _settled(map_seed, true)
+		for day in 14:
+			_fed(sim)
+			_live_until(sim, Sim.Phase.DUSK)
+			var before := sim.frights
+			while sim.phase() != Sim.Phase.DAY:
+				sim.step(Sim.STEP)
+				if sim.settlers[-1].arriving:
+					latest = maxf(latest, Sim.CYCLE - sim.phase_left() - Sim.DAY_SECONDS)
+			caught += sim.frights - before
+			_fed(sim)
+			for x in range(2, 34, 4):
+				if sim._empty_house() == null and sim.settlers[-1].home == null:
+					for y in [2, 7, 19]:
+						if sim.build(Sim.Kind.HOUSE, x, y) != null:
+							break
+			_live(sim, 1)
+		came += sim.settlers.size() - 1
+	_check("one stranger comes every evening", came == 5 * 14, "%d in 70 evenings" % came)
+	_check("nobody is caught on the way in", caught == 0, "%d caught, the slowest took %.0f s" % [caught, latest])
+
+
+func _check_knacks() -> void:
+	var sim := _settled(7)
+	var ada := sim.settlers[0]
+	var seen := {ada.knack: true}
+	for k in 5:
+		sim.buildings[-1].glow = 1.0
+		seen[sim._welcome().knack] = true
+	_check("the first six settlers all have different knacks", seen.size() == Sim.KNACKS.size())
+
+	# what five minutes of digging bring in, at the closest rock and at the farthest
+	var near := {}
+	var far := {}
+	var full_hands := {}
+	for knack: int in Sim.KNACKS:
+		for brought: Dictionary in [near, far]:
+			sim = _settled(7)
+			_fed(sim)
+			ada = sim.settlers[0]
+			ada.knack = knack
+			_loop(sim, ada, [_of_kind(sim, Sim.Kind.ROCK, sim.stockpile)[0 if brought == near else -1], sim.stockpile])
+			while sim.time < 300.0:
+				_advance(sim, 1.0)
+				full_hands[knack] = maxi(full_hands.get(knack, 0), ada.carried())
+			brought[knack] = sim.tally[Sim.Item.STONE]
+	var plain := Sim.Knack.GREEN_THUMB
+	_check("a stonecutter gets much more from a rock close by", near[Sim.Knack.STONECUTTER] > near[plain] * 1.4, _by_knack(near))
+	_check("a strong back and quick feet bring more from afar", far[Sim.Knack.STRONG_BACK] > far[plain] * 1.15 and far[Sim.Knack.QUICK_FEET] > far[plain] * 1.08, _by_knack(far))
+	_check("only a strong back carries four", full_hands.keys().all(func(k: int) -> bool: return full_hands[k] == (4 if k == Sim.Knack.STRONG_BACK else 3)))
+
+	# a night owl on a dark route works past nightfall among the murks, and still sleeps
+	sim = _settled(7)
+	ada = sim.settlers[0]
+	ada.knack = Sim.Knack.NIGHT_OWL
+	_loop(sim, ada, [_of_kind(sim, Sim.Kind.TREE, sim.beacon)[0], sim.stockpile])
+	var nights_worked := 0
+	var slept := 0
+	for night in 6:
+		_fed(sim)
+		_live_until(sim, Sim.Phase.NIGHT)
+		_live(sim, 3)
+		nights_worked += int(not ada.homebound and not sim.route_lit(ada))
+		while sim.phase() != Sim.Phase.DAY:
+			sim.step(Sim.STEP)
+		_live(sim, 5)
+		slept += int(ada.rest > 0.4)
+		_live_until(sim, Sim.Phase.DAY)
+	_check("a night owl works on in the dark", nights_worked >= 5 and sim.frights == 0, "%d of 6 nights, %d frights" % [nights_worked, sim.frights])
+	_check("and still gets some sleep", slept == 6, "%d of 6 mornings" % slept)
+
+
+func _by_knack(brought: Dictionary) -> String:
+	return ", ".join(brought.keys().map(func(k: int) -> String: return "%s %d" % [Sim.KNACKS[k][0], brought[k]]))

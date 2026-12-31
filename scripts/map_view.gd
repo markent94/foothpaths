@@ -215,6 +215,9 @@ func _draw() -> void:
 	if _click_adds_stop():
 		_disc(_hover.centre(), 0.74, Color.TRANSPARENT, Look.INK, 0.06)
 	for s in sim.settlers:
+		if s.home == null and not s.arriving:
+			_draw_bedroll(s)
+	for s in sim.settlers:
 		if s.status != Sim.Status.ASLEEP:
 			_draw_settler(s)
 
@@ -262,7 +265,7 @@ func _draw_murk(m: Sim.Murk) -> void:
 
 
 func _draw_snore(s: Sim.Settler) -> void:
-	var from := s.home.bed() + Vector2(0.2, -0.5)
+	var from := s.bed() + Vector2(0.2, -0.5)
 	for k in 2:
 		var rise := fposmod(_time * 0.35 + k * 0.5 + s.id * 0.23, 1.0)
 		_text(from + Vector2(rise * 0.3, -rise * 0.7), "z", 0.34 + rise * 0.12, Color(Look.CREAM, sin(rise * PI)))
@@ -466,6 +469,18 @@ func _draw_room(house: Sim.Place) -> void:
 	_line(hinge, hinge + leaf, Look.MILL, 0.12)
 
 
+# Where a settler without a house sleeps: a mat, a pillow and a blanket on the ground beside the fire.
+func _draw_bedroll(s: Sim.Settler) -> void:
+	var at := s.camp
+	var asleep := s.status == Sim.Status.ASLEEP
+	_box(at.x - 0.3, at.y - 0.48, 0.6, 0.96, Look.TIMBER, Look.INK, 0.04)
+	_box(at.x - 0.21, at.y - 0.42, 0.42, 0.24, Color.WHITE, Look.CREAM_DIM, 0.03)
+	if asleep:
+		_disc(at + Vector2(0.0, -0.27), 0.14, Look.SKIN, Look.INK, 0.04)
+	var fold := at.y + (-0.14 + sin(_time * 1.8 + s.id) * 0.012 if asleep else 0.12)
+	_box(at.x - 0.27, fold, 0.54, at.y + 0.44 - fold, Look.BLAZES[s.color], Look.INK, 0.04)
+
+
 func _draw_settler(s: Sim.Settler) -> void:
 	var turn := s.id * 2.399  # golden-angle offsets keep settlers who share a trail from stacking up
 	var walking := s.status == Sim.Status.WALKING or s.status == Sim.Status.AIMLESS
@@ -475,6 +490,9 @@ func _draw_settler(s: Sim.Settler) -> void:
 	if s == selected:
 		_disc(at + Vector2(0.0, -0.02), 0.44, Color.TRANSPARENT, Look.INK, 0.13)
 		_disc(at + Vector2(0.0, -0.02), 0.44, Color.TRANSPARENT, blaze, 0.07)
+	if s.arriving:  # with a bedroll on the back
+		_line(at + Vector2(-0.3, -0.04), at + Vector2(0.3, -0.04), Look.INK, 0.24)
+		_line(at + Vector2(-0.27, -0.04), at + Vector2(0.27, -0.04), Look.TIMBER, 0.17)
 	_disc(at + Vector2(0.0, 0.05), 0.22, blaze, Look.INK if s.lacking.is_empty() else Color(Look.INK, 0.4))
 	_disc(at + Vector2(0.0, -0.15), 0.12, Look.SKIN, Look.INK)
 	var held := 0
@@ -552,7 +570,7 @@ func _about(thing: Variant) -> PackedStringArray:
 		for item in s.carry.size():
 			if s.carry[item] > 0:
 				load.append("%d %s" % [s.carry[item], Sim.ITEM_NAMES[item]])
-		var text := "%s. Rest %d%%." % [s.describe(), roundi(s.rest * 100.0)]
+		var text := "%s\n%s. Rest %d%%." % [s.knack_text(), s.describe(), roundi(s.rest * 100.0)]
 		if not load.is_empty():
 			text += " Carrying %s." % ", ".join(load)
 		return PackedStringArray([s.name, text])
@@ -567,9 +585,9 @@ func _about(thing: Variant) -> PackedStringArray:
 			var state := "Plank pile full, nobody is collecting." if p.made >= Sim.MILL_CAP else "Sawing." if p.raw >= 1 else "Out of wood."
 			return PackedStringArray([title, "Wood %d/%d, planks %d/%d. %s" % [p.raw, Sim.MILL_CAP, p.made, Sim.MILL_CAP, state]])
 		Sim.Kind.HOUSE:
-			return PackedStringArray([title, "A settler is moving in." if p.move_in > 0.0 else _household(p)])
+			return PackedStringArray([title, _household(p)])
 		Sim.Kind.FIRE:
-			return PackedStringArray([title, "Burns wood from the stockpile from dusk to dawn. With none to burn, its light shrinks to the embers."])
+			return PackedStringArray([title, "Burns wood from the stockpile from dusk to dawn. With none to burn, its light shrinks to the embers, and no strangers find it."])
 		Sim.Kind.LANTERN:
 			return PackedStringArray([title, "Keeps murks away at night. A routine lit all the way round, and home, carries on after dark."])
 	if p.done:
@@ -581,7 +599,7 @@ func _household(house: Sim.Place) -> String:
 	for s in sim.settlers:
 		if s.home == house:
 			return "%s is asleep inside." % s.name if s.status == Sim.Status.ASLEEP else "%s sleeps here at night." % s.name
-	return ""
+	return "Empty. The next newcomer moves in."
 
 
 static func _crossing(edge: String, i: int, j: int, a: float, b: float, c: float, d: float, level: float) -> Vector2:

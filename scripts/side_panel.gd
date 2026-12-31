@@ -19,6 +19,7 @@ const NIGHT_RULES := [
 	["Murks.", "They come out at dusk and roam the dark, but never step into the light. A settler they catch drops everything and runs home."],
 	["Light.", "A fire burns wood from the stockpile all night and shrinks to embers without it. Houses and lanterns glow on their own."],
 	["Work.", "It goes on where the way to the next stop, and home from there, is lit from end to end. Everyone else heads home at dusk."],
+	["Newcomers.", "Each dusk, one stranger who sees your fire burning comes to stay. They sleep beside it until there is a house for them, and nobody new comes while anyone is without one."],
 	["Rest.", "Nobody works for ever. Being awake wears a settler out, and a worn-out settler goes home to sleep, however well lit the routine is."],
 ]
 const FINE_PRINT := "A settler only picks up what a later stop will accept, and carries anything the routine cannot use back to the stockpile. Every settler eats and drinks from the stockpile, and one who goes without moves at half pace. Trails wear in where settlers walk, and a worn trail is faster."
@@ -152,6 +153,7 @@ func rebuild_crew(sim: Sim, selected: Sim.Settler) -> void:
 		rest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		rest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rest_line.add_child(rest)
+		rest_line.add_child(_label(Sim.KNACKS[s.knack][0], 12, Look.CREAM))
 		lines.add_child(rest_line)
 		row.add_child(lines)
 		var dot := Panel.new()
@@ -268,12 +270,18 @@ func _routine_editor(sim: Sim, s: Sim.Settler) -> Control:
 		remove.pressed.connect(func() -> void: stop_removed.emit(i))
 		row.add_child(remove)
 
+	column.add_child(_label(s.knack_text(), 13, Look.CREAM, null, true))
 	if s.routine.is_empty():
 		column.add_child(_label("Click a place on the map to set the first stop.", 13, Look.CREAM_DIM, null, true))
 	else:
 		column.add_child(_label("Click another place on the map to add a stop. After the last stop the routine starts again from 1.", 13, Look.CREAM_DIM, null, true))
-		var after_dark := "Lit all the way round, and home: carries on after dark until %s is worn out." % s.name if sim.route_lit(s) else "Partly dark at night: %s goes home at dusk." % s.name
-		column.add_child(_label(after_dark, 13, Look.BLAZE if sim.route_lit(s) else Look.CREAM_DIM, null, true))
+		var works_on := s.knack == Sim.Knack.NIGHT_OWL or sim.route_lit(s)
+		var after_dark := "Partly dark at night: %s goes home at dusk." % s.name
+		if s.knack == Sim.Knack.NIGHT_OWL:
+			after_dark = "Carries on after dark, lit or not, until %s is worn out." % s.name
+		elif works_on:
+			after_dark = "Lit all the way round, and home: carries on after dark until %s is worn out." % s.name
+		column.add_child(_label(after_dark, 13, Look.BLAZE if works_on else Look.CREAM_DIM, null, true))
 		var clear := Button.new()
 		clear.text = "Clear routine"
 		clear.focus_mode = Control.FOCUS_NONE
@@ -337,10 +345,13 @@ func _hint(sim: Sim) -> PackedStringArray:
 		elif b.kind == Sim.Kind.FIRE:
 			fires.append(b)
 	var idle: Sim.Settler = null
+	var camper: Sim.Settler = null
 	var lacking := -1  # a need (Sim.Item) somebody is going without, or -1
 	for s in sim.settlers:
 		if idle == null and s.routine.is_empty():
 			idle = s
+		if camper == null and s.home == null:
+			camper = s
 		if lacking < 0 and not s.lacking.is_empty():
 			lacking = s.lacking[0]
 	if sim.beacon.done:
@@ -349,22 +360,24 @@ func _hint(sim: Sim) -> PackedStringArray:
 		var word: String = Sim.NEEDS[lacking]
 		return PackedStringArray(["Settlers are going %s" % word, "A %s settler moves at half pace, and may not make it home before the murks are out. Get more %s to the stockpile: a shorter routine, or more hands on it." % [word, Sim.ITEM_NAMES[lacking]]])
 	if sim.phase() == Sim.Phase.NIGHT and fires.is_empty():
-		return PackedStringArray(["A night without a fire", "Settlers are safe at home, but the working day ended at dusk. A fire costs %s, and inside its light work goes on into the evening." % _cost_text(Sim.Kind.FIRE)])
+		return PackedStringArray(["A night without a fire", "Settlers are safe at home, but the working day ended at dusk. A fire costs %s, and inside its light work goes on into the evening. Strangers who see it come to stay." % _cost_text(Sim.Kind.FIRE)])
 	if sim.phase() == Sim.Phase.NIGHT and fires.all(func(f: Sim.Place) -> bool: return f.glow < 0.5):
 		return PackedStringArray(["The fire is down to embers", "There is no wood to burn, so the murks come close. Keep some wood in the stockpile and the light reaches much further."])
+	if sim.phase() != Sim.Phase.DAY and camper != null and camper.routine.is_empty():
+		return PackedStringArray(["%s has joined you" % camper.name, "%s saw your fire and sleeps beside it tonight. Murks roam the dark, but they never step into the light. In the morning, give %s a routine." % [camper.name, camper.name]])
 	if sim.phase() != Sim.Phase.DAY and Sim.day_of(sim.time) == 1:
 		return PackedStringArray(["Safe for the night", "Murks roam the dark, but they never step into the light. Settlers work on into the evening where their way is lit, and then go home to sleep like everyone else."])
 	if idle != null and not _on_a_routine(sim, Sim.Kind.BERRY):
 		return PackedStringArray(["Give %s a routine" % idle.name, "Select %s, then click a berry bush, the stockpile, a spring and the stockpile again. %s will walk that loop until you change it, and keep food and water coming in." % [idle.name, idle.name]])
 	if idle != null and mills.is_empty():
-		return PackedStringArray(["%s has no routine" % idle.name, "Select %s, then click a stand of trees and the stockpile. %s will walk that loop and bring wood home." % [idle.name, idle.name]])
+		return PackedStringArray(["%s has no routine" % idle.name, "%s Select %s, then click a stand of trees and the stockpile to have wood brought home." % [idle.knack_text(), idle.name]])
 	if idle != null:
-		return PackedStringArray(["%s has no routine" % idle.name, "Select %s, then click the places to visit, in order." % idle.name])
+		return PackedStringArray(["%s has no routine" % idle.name, "%s Select %s, then click the places to visit, in order." % [idle.knack_text(), idle.name]])
 	for need: Array in [[Sim.Kind.BERRY, "food", "a berry bush"], [Sim.Kind.SPRING, "water", "a spring"]]:
 		if not _on_a_routine(sim, need[0]):
 			return PackedStringArray(["Bring %s home" % need[1], "Every settler eats and drinks from the stockpile. Add %s to a routine, with the stockpile as the stop after it." % need[2]])
 	if fires.is_empty() and sim.can_afford(Sim.Kind.FIRE):
-		return PackedStringArray(["Build a fire", "You have the wood. Set it down in the middle of things: murks stay out of its light, and work inside it goes on into the evening. It burns a few wood every night."])
+		return PackedStringArray(["Build a fire", "You have the wood. Set it down in the middle of things: murks stay out of its light, and strangers who see it burning at dusk come to stay. It burns a few wood every night."])
 	if mills.is_empty() and sim.can_afford(Sim.Kind.SAWMILL):
 		return PackedStringArray(["Build a sawmill", "You have the wood. Set it down somewhere between the trees and the stockpile."])
 	if mills.is_empty() and not _on_a_routine(sim, Sim.Kind.TREE):
@@ -377,13 +390,15 @@ func _hint(sim: Sim) -> PackedStringArray:
 		return PackedStringArray(["A sawmill is backed up", "Its plank pile is full, so it has stopped sawing. Give someone a routine that stops there and then at the stockpile or the beacon."])
 	if not _on_a_routine(sim, Sim.Kind.SAWMILL):
 		return PackedStringArray(["Put the sawmill on a routine", "Select a wood gatherer and change the end of the routine to trees, sawmill, stockpile. Wood goes in and planks come out."])
-	if sim.settlers.size() == 1 and not sim.buildings.any(func(b: Sim.Place) -> bool: return b.move_in > 0.0):
+	if camper != null:
 		if sim.can_afford(Sim.Kind.HOUSE):
-			return PackedStringArray(["Build a house", "You have the planks. A house brings a second settler, with a routine of their own for you to set."])
-		return PackedStringArray(["Save up for a house", "One pair of hands cannot do everything. A house costs %s and brings a second settler." % _cost_text(Sim.Kind.HOUSE)])
+			return PackedStringArray(["Build %s a house" % camper.name, "You have the planks. %s moves in, and there is room by the fire for the next newcomer." % camper.name])
+		return PackedStringArray(["Save up for a house", "%s sleeps by the fire until there is one, and nobody new comes before that. A house costs %s." % [camper.name, _cost_text(Sim.Kind.HOUSE)]])
+	if sim.settlers.size() == 1:
+		return PackedStringArray(["Keep the fire burning", "One pair of hands cannot do everything. A stranger who sees your fire at dusk will come to stay. A house costs %s, and one built in time means a bed on the first night." % _cost_text(Sim.Kind.HOUSE)])
 	if not _on_a_routine(sim, Sim.Kind.BEACON):
 		return PackedStringArray(["Supply the beacon", "The beacon on the hill needs %d planks and %d stone. Any routine that stops there delivers. Try rocks then beacon, or a stockpile stop set to take planks, then the beacon." % [Sim.BEACON_NEEDS[Sim.Item.PLANKS], Sim.BEACON_NEEDS[Sim.Item.STONE]]])
-	return PackedStringArray(["Grow the settlement", "A house brings one more settler, and every settler eats and drinks. Lanterns light a trail, and a routine lit all the way round carries on after dark."])
+	return PackedStringArray(["Grow the settlement", "Each dusk your fire brings one newcomer, as long as everyone has a house. Every settler eats and drinks. Lanterns light a trail, and a routine lit all the way round carries on after dark."])
 
 
 # Whether any settler's routine stops at a place of this kind.

@@ -7,6 +7,10 @@ extends RefCounted
 ## Every settler eats and drinks from the stockpile. The settlement starts with one settler, a house
 ## and a few supplies; every routine, and every fire, is the player's doing.
 ##
+## Everybody else comes on their own: each dusk one stranger who sees a burning fire walks in to stay,
+## as long as nobody is still without a house. Newcomers sleep on a bedroll by the fire until there is
+## a house for them. Every settler has one knack that makes them better at some routines than others.
+##
 ## At night murks roam the dark. They never step into the light, so light is what protects a
 ## settler: fires burn wood from the stockpile, houses and lanterns glow on their own, and the
 ## finished beacon covers the whole valley. After dark a settler keeps working only while the way
@@ -21,6 +25,7 @@ enum Item { FOOD, WATER, WOOD, PLANKS, STONE }
 enum Kind { TREE, BERRY, ROCK, SPRING, STOCKPILE, SAWMILL, HOUSE, BEACON, FIRE, LANTERN }
 enum Status { IDLE, WALKING, WORKING, WAITING, AIMLESS, ASLEEP }
 enum Phase { DAY, DUSK, NIGHT }
+enum Knack { GREEN_THUMB, WOODCUTTER, STONECUTTER, STRONG_BACK, QUICK_FEET, NIGHT_OWL }
 
 const W := 36
 const H := 22
@@ -38,7 +43,6 @@ const WEAR_DECAY := 0.0012
 const BLAZE_COUNT := 8
 const MILL_CRAFT := 3.0
 const MILL_CAP := 6
-const HOUSE_MOVE_IN := 3.0
 const HOUSE_HALF := 1  # tiles a house reaches from its middle tile, each way
 const WALL_ROOM := 0.2  # how close to a wall a settler may pass
 const CORNER_ROOM := 0.4  # how far out from a corner settlers turn
@@ -51,6 +55,22 @@ const CYCLE := DAY_SECONDS + DUSK_SECONDS + NIGHT_SECONDS
 # stay just under one CYCLE, so that everybody keeps sleeping at night instead of drifting into the day.
 const AWAKE_SECONDS := 135.0
 const SLEEP_SECONDS := 20.0  # from worn out to fully rested
+
+const STRONG_CARRY := 4
+const QUICK_PACE := 1.25
+const DEFT := 2.0  # with a knack for an item: gathered this much faster, and from this much less stock
+const DEFT_ITEM := {Knack.GREEN_THUMB: Item.FOOD, Knack.WOODCUTTER: Item.WOOD, Knack.STONECUTTER: Item.STONE}
+# Each knack's name, and what it does.
+const KNACKS := {
+	Knack.GREEN_THUMB: ["Green thumb", "gets twice the berries from a bush"],
+	Knack.WOODCUTTER: ["Woodcutter", "gets twice the wood from a stand of trees"],
+	Knack.STONECUTTER: ["Stonecutter", "gets twice the stone from a rock"],
+	Knack.STRONG_BACK: ["Strong back", "carries 4 items instead of 3"],
+	Knack.QUICK_FEET: ["Quick feet", "walks a quarter faster"],
+	Knack.NIGHT_OWL: ["Night owl", "works on in the dark, where murks take no notice"],
+}
+const TREK_MIN := 12.0  # how far from their bed newcomers step onto the map, in tiles
+const TREK_MAX := 24.0
 
 const LIGHT_RADIUS := {Kind.FIRE: 6.0, Kind.HOUSE: 3.0, Kind.LANTERN: 3.6, Kind.BEACON: 60.0}
 const EMBER_RADIUS := 2.4  # a fire's light with no wood to burn
@@ -77,7 +97,7 @@ const NODE_MAX := {Kind.TREE: 6, Kind.BERRY: 5, Kind.ROCK: 6, Kind.SPRING: 6}
 const NODE_REGROW := {Kind.TREE: 4.0, Kind.BERRY: 3.0, Kind.ROCK: 5.0, Kind.SPRING: 2.0}
 const NODE_HARVEST := {Kind.TREE: 1.1, Kind.BERRY: 0.8, Kind.ROCK: 1.6, Kind.SPRING: 0.5}
 const COSTS := {Kind.FIRE: {Item.WOOD: 5}, Kind.SAWMILL: {Item.WOOD: 8}, Kind.HOUSE: {Item.PLANKS: 8}, Kind.LANTERN: {Item.PLANKS: 2}}
-const BLURBS := {Kind.FIRE: "Burns wood to keep the dark back", Kind.SAWMILL: "Saws wood into planks", Kind.HOUSE: "One more settler moves in", Kind.LANTERN: "Lights a trail at night"}
+const BLURBS := {Kind.FIRE: "Keeps the dark back, draws newcomers", Kind.SAWMILL: "Saws wood into planks", Kind.HOUSE: "A room and a bed for one settler", Kind.LANTERN: "Lights a trail at night"}
 const BEACON_NEEDS := {Item.PLANKS: 40, Item.STONE: 25}
 # [kind, centre x, centre y, how many, spread in tiles]. Placed in order, so the spring beside the
 # stockpile always finds room.
@@ -103,7 +123,6 @@ class Place:
 	var raw := 0  # sawmill: wood waiting
 	var made := 0  # sawmill: planks ready
 	var progress := 0.0  # sawmill: seconds into the current plank
-	var move_in := 0.0  # house: seconds until its settler arrives
 	var fuel := 0.0  # fire: seconds until it needs its next wood
 	var glow := 0.0  # fire: 0 for embers, 1 when fed
 	var got := PackedInt32Array([0, 0, 0, 0, 0])  # beacon: items delivered, by Item
@@ -174,10 +193,13 @@ class Settler:
 	var note := "No routine yet"
 	var need_in := {Item.FOOD: NEED_EVERY, Item.WATER: NEED_EVERY}  # seconds until the next meal and drink
 	var lacking: Array[int] = []  # the needs (Items) the stockpile could not meet
-	var home: Place  # the house this settler lives in
+	var knack: int  # Knack
+	var home: Place  # the house this settler lives in, or null until there is one
+	var camp := Vector2.ZERO  # without a house: where the bedroll lies
+	var arriving := false  # a newcomer still on the way in
 	var rest := 1.0  # 1 fully rested, 0 worn out
 	var homebound := false  # done for now: heading home or asleep there
-	var indoors := false  # inside their own house
+	var indoors := false  # inside their own house, or on their bedroll
 	var path := PackedVector2Array()  # the turns still ahead, ending at `path_to`
 	var path_to := Vector2.INF
 	var path_layout := -1  # the `_layout` the path was found for
@@ -190,6 +212,24 @@ class Settler:
 		for count in carry:
 			total += count
 		return total
+
+	## How many items fit in this settler's hands.
+	func hands() -> int:
+		return STRONG_CARRY if knack == Knack.STRONG_BACK else CARRY
+
+	## "Strong back: carries 4 items instead of 3."
+	func knack_text() -> String:
+		return "%s: %s." % KNACKS[knack]
+
+	## Where the settler sleeps. A camp has no walls, so its door is the bedroll itself.
+	func bed() -> Vector2:
+		return home.bed() if home != null else camp
+
+	func doormat() -> Vector2:
+		return home.doormat() if home != null else camp
+
+	func doorstep() -> Vector2:
+		return home.doorstep() if home != null else camp
 
 	## What the settler is doing, with any unmet needs: "Gathering wood, hungry and thirsty".
 	func describe() -> String:
@@ -230,6 +270,8 @@ var frights := 0  # how often a murk has caught someone
 var _next_id := 1
 var _decay_in := 1.0
 var _murk_in := 0.0
+var _welcomed_on := 0  # the last day a stranger set out for the settlement
+var _knacks: Array[int] = []  # the knacks still to come before any comes round again
 var _houses: Array[Place] = []
 var _corners := AStar2D.new()  # the points settlers turn at to get round houses, joined where the way is clear
 var _layout := 0  # changes whenever a house is added
@@ -258,7 +300,11 @@ func _init(map_seed: int) -> void:
 			var node := _add_place(nodes, group[0], x, y)
 			node.stock = NODE_MAX[node.kind]
 			placed += 1
-	_add_settler(first_house)
+	_knacks.assign(Knack.values())
+	_knacks.erase(Knack.GREEN_THUMB)
+	var first := _add_settler(Knack.GREEN_THUMB)
+	first.home = first_house
+	first.pos = first_house.doorstep()
 
 
 func step(dt: float) -> void:
@@ -270,6 +316,7 @@ func step(dt: float) -> void:
 	for b in buildings:
 		_step_building(b, dt)
 	lights = _find_lights()
+	_step_newcomers()
 	for s in settlers:
 		_step_settler(s, dt)
 	_step_murks(dt)
@@ -305,7 +352,7 @@ func light_radius(p: Place) -> float:
 		Kind.FIRE:
 			return lerpf(EMBER_RADIUS, LIGHT_RADIUS[Kind.FIRE], p.glow)
 		Kind.HOUSE:
-			return LIGHT_RADIUS[Kind.HOUSE] if p.move_in <= 0.0 else 0.0
+			return LIGHT_RADIUS[Kind.HOUSE]
 		Kind.LANTERN:
 			return LIGHT_RADIUS[Kind.LANTERN]
 		Kind.BEACON:
@@ -324,7 +371,7 @@ func route_lit(s: Settler) -> bool:
 	var n := s.routine.size()
 	for i in n:
 		var at := s.routine[i].place.centre()
-		if not _way_lit(at, s.routine[(i + 1) % n].place.centre(), fed) or not _way_lit(at, s.home.doorstep(), fed):
+		if not _way_lit(at, s.routine[(i + 1) % n].place.centre(), fed) or not _way_lit(at, s.doorstep(), fed):
 			return false
 	return n > 0
 
@@ -456,6 +503,9 @@ func can_place(kind: int, x: int, y: int) -> bool:
 		for h in _houses:
 			if tile == Vector2i(h.x, h.y + HOUSE_HALF + 1):
 				return false  # someone's doorstep
+		for s in settlers:
+			if s.home == null and tile == Vector2i(s.camp):
+				return false  # someone's bedroll
 	return true
 
 
@@ -465,10 +515,7 @@ func build(kind: int, x: int, y: int) -> Place:
 	var cost: Dictionary = COSTS[kind]
 	for item: int in cost:
 		store[item] -= cost[item]
-	var b := _add_place(buildings, kind, x, y)
-	if kind == Kind.HOUSE:
-		b.move_in = HOUSE_MOVE_IN
-	return b
+	return _add_place(buildings, kind, x, y)
 
 
 func _add_place(list: Array[Place], kind: int, x: int, y: int) -> Place:
@@ -485,18 +532,83 @@ func _add_place(list: Array[Place], kind: int, x: int, y: int) -> Place:
 	return p
 
 
-func _add_settler(house: Place) -> Settler:
+func _add_settler(knack: int) -> Settler:
 	var n := settlers.size()
 	var s := Settler.new()
 	s.id = _next_id
 	_next_id += 1
 	s.name = NAMES[n] if n < NAMES.size() else "Settler %d" % (n + 1)
 	s.color = n % BLAZE_COUNT
-	s.home = house
-	s.pos = house.doorstep()
+	s.knack = knack
 	s.rest = maxf(0.0, 1.0 - fposmod(time, CYCLE) / AWAKE_SECONDS)  # up since this morning, like everyone else
 	settlers.append(s)
 	return s
+
+
+# Campers move into empty houses, and at dusk a stranger may set out for the settlement.
+func _step_newcomers() -> void:
+	for s in settlers:
+		if s.home == null and not s.homebound and not s.indoors:
+			s.home = _empty_house()
+			s.judged = -1
+	if phase() != Phase.DUSK or _welcomed_on >= day_of(time) or _houses.size() < settlers.size():
+		return
+	if _campfire() != null or (beacon.done and _empty_house() != null):
+		_welcomed_on = day_of(time)
+		_welcome()
+
+
+# A stranger steps onto the map and heads for an empty house, or else for a spot beside the fire.
+func _welcome() -> Settler:
+	if _knacks.is_empty():
+		_knacks.assign(Knack.values())
+	var house := _empty_house()
+	var camp := Vector2.ZERO if house != null else _camp_by(_campfire())
+	var s := _add_settler(_knacks.pop_at(_rng.randi_range(0, _knacks.size() - 1)))
+	s.home = house
+	s.camp = camp
+	s.homebound = true
+	s.arriving = true
+	for tries in 60:
+		s.pos = Vector2(_rng.randf_range(0.0, W), _rng.randf_range(0.0, H))
+		if _rng.randf() < 0.5:
+			s.pos.x = 0.0 if s.pos.x < W * 0.5 else float(W)
+		else:
+			s.pos.y = 0.0 if s.pos.y < H * 0.5 else float(H)
+		var trek := s.pos.distance_to(s.doorstep())
+		if trek > TREK_MIN and trek < TREK_MAX and _clear(s.pos, s.pos):
+			break
+	return s
+
+
+func _empty_house() -> Place:
+	for h in _houses:
+		if not settlers.any(func(s: Settler) -> bool: return s.home == h):
+			return h
+	return null
+
+
+# The fire strangers head for: the burning one closest to the stockpile. Under the finished beacon embers will do.
+func _campfire() -> Place:
+	var best: Place = null
+	for b in buildings:
+		if b.kind == Kind.FIRE and (b.glow > 0.5 or beacon.done):
+			if best == null or b.centre().distance_to(stockpile.centre()) < best.centre().distance_to(stockpile.centre()):
+				best = b
+	return best
+
+
+# The closest free tile to a fire, which even the light of embers reaches; the fire's own if it is hemmed in.
+func _camp_by(fire: Place) -> Vector2:
+	var best := fire.centre()
+	var closest := EMBER_RADIUS
+	for y in range(fire.y - 2, fire.y + 3):
+		for x in range(fire.x - 2, fire.x + 3):
+			var at := Vector2(x + 0.5, y + 0.5)
+			if at.distance_to(fire.centre()) < closest and can_place(Kind.LANTERN, x, y):
+				closest = at.distance_to(fire.centre())
+				best = at
+	return best
 
 
 func _wear_cell(at: Vector2) -> int:
@@ -615,7 +727,7 @@ func way(a: Vector2, b: Vector2) -> PackedVector2Array:
 # once within reach.
 func _travel(s: Settler, at: Vector2, dt: float, reach := REACH) -> bool:
 	if s.path_to != at or s.path_layout != _layout:
-		s.path = PackedVector2Array([s.home.doormat(), at]) if s.indoors else way(s.pos, at)
+		s.path = PackedVector2Array([s.doormat(), at]) if s.indoors else way(s.pos, at)
 		s.path_to = at
 		s.path_layout = _layout
 	if s.path.size() > 1:
@@ -635,7 +747,8 @@ func _walk_to(s: Settler, at: Vector2, dt: float, reach := REACH) -> bool:
 	if dist <= reach:
 		return true
 	var cell := _wear_cell(s.pos)
-	var stride := minf(dist - reach + 0.01, SPEED * (1.0 + PATH_BONUS * wear[cell]) * dt)
+	var speed := SPEED * (QUICK_PACE if s.knack == Knack.QUICK_FEET else 1.0)
+	var stride := minf(dist - reach + 0.01, speed * (1.0 + PATH_BONUS * wear[cell]) * dt)
 	s.pos += to / dist * stride
 	wear[cell] = minf(1.0, wear[cell] + stride * WEAR_PER_TILE)
 	return false
@@ -655,14 +768,15 @@ func _act_at(s: Settler, stop: Stop, dt: float) -> bool:
 	var p := stop.place
 	if p.is_node():
 		var item: int = NODE_ITEM[p.kind]
-		if s.carried() >= CARRY or not _wanted_later(s, item):
+		if s.carried() >= s.hands() or not _wanted_later(s, item):
 			return true
-		if p.stock >= 1.0:
+		var skill := DEFT if DEFT_ITEM.get(s.knack, -1) == item else 1.0
+		if p.stock >= 1.0 / skill:
 			_set_status(s, Status.WORKING, "Gathering %s" % ITEM_NAMES[item])
-			s.work += dt
+			s.work += dt * skill
 			if s.work >= NODE_HARVEST[p.kind]:
 				s.work = 0.0
-				p.stock -= 1.0
+				p.stock -= 1.0 / skill
 				s.carry[item] += 1
 				s.did = true
 			return false
@@ -675,7 +789,7 @@ func _act_at(s: Settler, stop: Stop, dt: float) -> bool:
 			_unload(s)
 			if stop.take < 0 or not _wanted_later(s, stop.take):
 				return true
-			var n := mini(CARRY, store[stop.take])
+			var n := mini(s.hands(), store[stop.take])
 			if n >= 1:
 				store[stop.take] -= n
 				s.carry[stop.take] = n
@@ -690,7 +804,7 @@ func _act_at(s: Settler, stop: Stop, dt: float) -> bool:
 				s.carry[Item.WOOD] -= give
 				s.did = true
 			var wants := _wanted_later(s, Item.PLANKS)
-			var grab := mini(CARRY - s.carried(), p.made) if wants else 0
+			var grab := mini(s.hands() - s.carried(), p.made) if wants else 0
 			if grab > 0:
 				p.made -= grab
 				s.carry[Item.PLANKS] += grab
@@ -731,6 +845,7 @@ func _step_settler(s: Settler, dt: float) -> void:
 	var pace := 1.0 if s.lacking.is_empty() else NEEDY_PACE
 	if s.homebound and _may_carry_on(s):
 		s.homebound = false
+		s.arriving = false
 		s.spooked = false
 		s.judged = -1
 	elif not s.homebound and _must_go_home(s):
@@ -741,7 +856,7 @@ func _step_settler(s: Settler, dt: float) -> void:
 		return
 	if s.indoors:
 		_set_status(s, Status.WALKING, "Up and on the way out")
-		if _travel(s, s.home.doorstep(), dt * pace, 0.05):
+		if _travel(s, s.doorstep(), dt * pace, 0.05):
 			s.indoors = false
 		return
 	if _has_spare(s):
@@ -785,17 +900,22 @@ func _step_needs(s: Settler, dt: float) -> void:
 
 
 # By day only a worn-out settler goes home. After dark so does everyone whose way is not lit; a
-# worn-out one on a lit routine waits for a spot from which the way home is lit too.
+# worn-out one on a lit routine waits for a spot from which the way home is lit too. Night owls do
+# not mind the dark.
 func _must_go_home(s: Settler) -> bool:
 	if phase() == Phase.DAY:
 		return s.rest == 0.0
-	if s.routine.is_empty() or not is_lit(s.pos):
+	if s.routine.is_empty():
+		return true
+	if s.knack == Knack.NIGHT_OWL:
+		return s.rest == 0.0
+	if not is_lit(s.pos):
 		return true
 	if s.judged != s.idx:
 		s.judged = s.idx
 		var next := s.routine[s.idx].place.centre()
-		s.leg_lit = _way_lit(s.pos, next, lights) and _way_lit(next, s.home.doorstep(), lights)
-	return not s.leg_lit or (s.rest == 0.0 and _way_lit(s.pos, s.home.doorstep(), lights))
+		s.leg_lit = _way_lit(s.pos, next, lights) and _way_lit(next, s.doorstep(), lights)
+	return not s.leg_lit or (s.rest == 0.0 and _way_lit(s.pos, s.doorstep(), lights))
 
 
 # Sleepers get up in the morning once fully rested. Someone still on the way home at daybreak turns
@@ -808,21 +928,23 @@ func _go_home(s: Settler, dt: float) -> void:
 	if s.status == Status.ASLEEP:
 		return
 	if s.indoors:
-		if _travel(s, s.home.bed(), dt, 0.05):
+		if _travel(s, s.bed(), dt, 0.05):
 			s.spooked = false
-			_set_status(s, Status.ASLEEP, "Asleep at home")
+			_set_status(s, Status.ASLEEP, "Asleep at home" if s.home != null else "Asleep by the fire")
 		else:
 			_set_status(s, Status.WALKING, "Going to bed")
 		return
 	# A last load goes to the stockpile unless that is well out of the way.
-	if s.carried() > 0 and s.pos.distance_to(stockpile.centre()) < s.pos.distance_to(s.home.doorstep()) + 3.0:
+	if s.carried() > 0 and s.pos.distance_to(stockpile.centre()) < s.pos.distance_to(s.doorstep()) + 3.0:
 		_set_status(s, Status.WALKING, "Bringing the last load in")
 		if _travel(s, stockpile.centre(), dt):
 			_unload(s)
-	elif _travel(s, s.home.doorstep(), dt, 0.05):
+	elif _travel(s, s.doorstep(), dt, 0.05):
 		s.indoors = true
+		s.arriving = false
 	else:
-		_set_status(s, Status.WALKING, "Running home from a murk" if s.spooked else "Worn out, going home to sleep" if s.rest == 0.0 else "Heading home for the night")
+		var what := "Running %s from a murk" if s.spooked else "New here, walking %s" if s.arriving else "Worn out, going %s to sleep" if s.rest == 0.0 else "Heading %s for the night"
+		_set_status(s, Status.WALKING, what % ("home" if s.home != null else "to the fire"))
 
 
 # From shortly before dusk until morning a fire burns wood from the stockpile; with none it sinks to embers.
@@ -904,7 +1026,7 @@ func _step_murk(m: Murk, dt: float) -> void:
 	var prey: Settler = null
 	var sight := MURK_SIGHT
 	for s in settlers:
-		if s.spooked or s.status == Status.ASLEEP or is_lit(s.pos):
+		if s.spooked or s.knack == Knack.NIGHT_OWL or s.status == Status.ASLEEP or is_lit(s.pos):
 			continue
 		if m.pos.distance_to(s.pos) < sight:
 			sight = m.pos.distance_to(s.pos)
@@ -961,7 +1083,3 @@ func _step_building(b: Place, dt: float) -> void:
 				b.made += 1
 	elif b.kind == Kind.FIRE:
 		_step_fire(b, dt)
-	elif b.kind == Kind.HOUSE and b.move_in > 0.0:
-		b.move_in -= dt
-		if b.move_in <= 0.0:
-			_add_settler(b)

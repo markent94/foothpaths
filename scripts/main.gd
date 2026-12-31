@@ -103,6 +103,8 @@ func _refresh() -> void:
 		_map.banner = "Placing a %s. Click %s, or press Esc to cancel." % [label.to_lower(), spot]
 	elif _selected != null:
 		_map.banner = "Setting %s's routine. Click places in visiting order, then press Esc." % _selected.name
+	elif _sim.settlers[-1].arriving:
+		_map.banner = "%s has seen your light and is coming to stay. %s" % [_sim.settlers[-1].name, _sim.settlers[-1].knack_text()]
 	elif _sim.phase() == Sim.Phase.DUSK and not _sim.beacon.done:
 		_map.banner = "Dusk. Everyone whose way is not lit is heading home."
 	else:
