@@ -1,0 +1,2 @@
+# Store and check out every text file with LF, the way Godot writes them.
+* text=auto eol=lf

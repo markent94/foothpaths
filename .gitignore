@@ -1,0 +1,7 @@
+# Godot 4 editor cache and imported assets
+.godot/
+*.translation
+
+# Export output
+/build/
+/android/
