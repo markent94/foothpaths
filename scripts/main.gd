@@ -79,11 +79,10 @@ func _on_start(woman: bool) -> void:
 	_hud.show()
 
 
-# Number keys pick something to make. Closing the list, or walking off, lets time go on.
+# The keys along the top row pick something to make. Closing the list, or walking off, lets time go on.
 func _press_at_bench(key: Key) -> void:
-	var number := 9 if key == KEY_0 else key - KEY_1
-	if number >= 0 and number < World.COSTS.size():
-		_on_chosen(World.COSTS.keys()[number])
+	if Workbench.KEYS.has(key):
+		_on_chosen(World.COSTS.keys()[Workbench.KEYS.keys().find(key)])
 	elif key in [KEY_E, KEY_ESCAPE] or MOVES.has(key):
 		_hud.bench.hide()
 

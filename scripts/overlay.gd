@@ -85,7 +85,7 @@ func _draw_murk(m: Murks.Murk) -> void:
 func _draw_snore(p: Person) -> void:
 	for k in 2:
 		var rise := fposmod(_time * 0.35 + k * 0.5 + p.coat * 0.23, 1.0)
-		var at := p.bed() + Vector2(0.2 + rise * 0.3, -0.7 - rise * 0.7)
+		var at := p.lies_at() + Vector2(0.2 + rise * 0.3, -0.7 - rise * 0.7)
 		draw_string(Look.bold(), at * T, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(16 + rise * 6.0), Color(Look.CREAM, sin(rise * PI)))
 
 
@@ -130,7 +130,7 @@ func _draw_badge(at: Vector2) -> void:
 	draw_string(Look.bold(), at * T + Vector2(-20.0, 6.0), "!", HORIZONTAL_ALIGNMENT_CENTER, 40.0, 16, Look.INK)
 
 
-# Where the building in your hand would go.
+# Where what is in your hand would go.
 func _draw_site() -> void:
 	var building := _world.placing()
 	var tile := _world.site(building)
@@ -139,17 +139,20 @@ func _draw_site() -> void:
 	if building == World.Item.FIRE:
 		Icons.item(self, building, Vector2(tile) * T, T)
 		draw_arc((Vector2(tile) + World.MIDDLE) * T, World.FIRE_LIGHT * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
-	elif building in Evenings.KINDS:
-		Icons.item(self, building, Vector2(tile) * T, T)
+	elif building == World.Item.BED:
+		Icons.item(self, building, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
+	elif building == World.Item.WALL:  # see-through, as it is often right above your head
+		box(tile.x, tile.y + 0.5 - Prop.HALF - Prop.TALL, 1.0, Prop.HALF * 2.0, Color(Look.WALL_TOP, 0.6))
+		box(tile.x, tile.y + 0.5 + Prop.HALF - Prop.TALL, 1.0, Prop.TALL, Color(Look.LOG, 0.6))
 	else:
-		Icons.item(self, building, (Vector2(tile) + Vector2(1.0, 0.5)) * T, 3.0 * T)
+		Icons.item(self, building, Vector2(tile) * T, T)
 
 
 func _draw_prompt() -> void:
 	var what: Variant = _world.target()
 	if _world.you.doing == World.Doing.WORKING:
 		return
-	var at: Vector2 = what.bed() if what is House else what.pos if what is Person else what.centre()
+	var at: Vector2 = what.pos if what is Person else what.centre()
 	draw_set_transform(at * T, 0.0, Vector2(1.0, 0.5))
 	draw_arc(Vector2.ZERO, 0.62 * T, 0.0, TAU, 32, Color(Look.CREAM, 0.9), 3.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

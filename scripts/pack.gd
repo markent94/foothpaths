@@ -1,11 +1,11 @@
 class_name Pack
 extends RefCounted
-## What someone carries, in slots. A slot holds some pieces of one material, or a single thing that was made.
+## What someone carries, in slots. A slot holds a few pieces of the same material or wall, or a single thing that was made.
 
 const EMPTY := Vector2i(-1, 0)
 
 var slots: Array[Vector2i] = []  # which Item, and how many of it
-var stack: int  # how many pieces of a material fit in a slot
+var stack: int  # how many pieces fit in a slot
 
 
 func _init(size: int, pieces: int) -> void:
@@ -25,9 +25,24 @@ func count(item: int) -> int:
 ## The slot that one more of an item would go into, or -1 if there is no room for it.
 func room_for(item: int) -> int:
 	for i in slots.size():
-		if item in World.MATERIALS and slots[i].x == item and slots[i].y < stack:
+		if item in World.STACKED and slots[i].x == item and slots[i].y < stack:
 			return i
 	return slots.find(EMPTY)
+
+
+func can_take(item: int, many: int) -> bool:
+	var room := 0
+	for slot in slots:
+		if slot == EMPTY:
+			room += stack if item in World.STACKED else 1
+		elif slot.x == item and item in World.STACKED:
+			room += stack - slot.y
+	return room >= many
+
+
+## The first slot with an item in it, or -1.
+func find(item: int) -> int:
+	return slots.find_custom(func(slot: Vector2i) -> bool: return slot.x == item)
 
 
 ## Adds one of an item, for which there has to be room. Returns the slot it went into.

@@ -41,7 +41,8 @@ func is_solid(tile: Vector2i) -> bool:
 	return not _grid.is_in_boundsv(tile) or _grid.is_point_solid(tile)
 
 
-## The points someone walks through from a to b. If b itself cannot be stood on, it ends right beside it.
+## The points someone walks through from a to b. If b itself cannot be stood on, it ends right beside it, and if there
+## is no way at all, as close to it as they can get.
 func route(a: Vector2, b: Vector2) -> PackedVector2Array:
 	var goes_all_the_way := not is_solid(Vector2i(b.floor()))
 	if goes_all_the_way and _is_open(a, b):
@@ -49,7 +50,7 @@ func route(a: Vector2, b: Vector2) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	for id in _grid.get_id_path(Vector2i(a.floor()), Vector2i(b.floor()), true):
 		points.append(Vector2(id) + World.MIDDLE)
-	if goes_all_the_way and not points.is_empty():
+	if goes_all_the_way and not points.is_empty() and points[-1] == b.floor() + World.MIDDLE:
 		points[-1] = b
 	# Cut every corner that can be cut.
 	var way := PackedVector2Array()

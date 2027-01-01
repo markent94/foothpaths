@@ -21,9 +21,12 @@ var work := 0.0  # 0..1 through the piece being worked on
 var task := -1  # the Item being worked on, or -1
 var knack := -1  # the Item they gather twice as fast as other helpers
 var chore := -1  # the Item they gather, since you gave them the tool for it, or -1
-var home: House
-var camp := Vector2.ZERO  # without a house: where their bedroll lies
+var bed: Thing
+var camp := Vector2.ZERO  # without a bed: where their bedroll lies
+var sleeps_out := false  # they would rather lie under the open sky, and sleep as well there as others do in a bed
+var has_refused := false  # have they told you so
 var goal: Thing  # what they are on their way to gather from
+var barred: Array[Thing] = []  # what they found no way to, until something changes
 var met := false  # have you two spoken yet
 var loves := -1  # the pastime they like most, as a World.Kind
 var has_told := false  # do you know which
@@ -42,13 +45,8 @@ func be_you(woman: bool) -> void:
 	cut = Cut.BUN if woman else Cut.TUFT
 
 
-func bed() -> Vector2:
-	return home.bed() if home != null else camp
-
-
-## Where they stand before they lie down.
-func bedside() -> Vector2:
-	return home.beside_bed() if home != null else camp
+func lies_at() -> Vector2:
+	return bed.centre() if bed != null else camp
 
 
 ## The Need they have least left of, if that is down to some level, or -1.

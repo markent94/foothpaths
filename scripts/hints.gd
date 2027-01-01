@@ -7,14 +7,16 @@ const ABOUT: Array[String] = [
 	"You eat it on your own when you get hungry.",
 	"You drink it on your own when you get thirsty.",
 	"Feeds the fire, and you need it for everything you make.",
-	"You need it for tools and houses.",
+	"You need it for tools and walls.",
 	"Chops twice as fast. Or give it away, and they chop for you.",
 	"Picks twice as fast. Or give it away, and they pick for you.",
 	"Draws water twice as fast. Or give it away, and they fetch it.",
 	"Breaks stone twice as fast. Or give it away, and they do it.",
 	"Keeps the dark off for a minute. It fills up beside a fire.",
 	"Keeps murks away at night, and strangers find you by it.",
-	"A bed for one of your people. They work longer before they tire.",
+	"Hold E and walk: it goes up beside you, all around.",
+	"Goes into any wall. People only move in where there is one.",
+	"For one person. Put as many in a room as you like.",
 	"A game after work. It seats three.",
 	"A little music after work. It seats three.",
 	"Something pretty to look after in the evening. It seats three.",
@@ -37,8 +39,14 @@ static func next(world: World) -> PackedStringArray:
 			return ["Follow the voice", "Someone is calling. Your lantern burns for about %d seconds, so turn back at half." % world.lantern_lasts()]
 	if you.needs[World.Item.FOOD] == 0.0 or you.needs[World.Item.WATER] == 0.0:
 		return ["You are %s" % ("starving" if you.needs[World.Item.FOOD] == 0.0 else "parched"), "You walk much slower like this. Berries grow on bushes, and the pond is south-west of your house. You eat and drink on your own."]
+	if you.pack.count(World.Item.DOOR) > 0:
+		return ["Put the door in", "%s Face a wall where you want it, and press E." % _take_in_hand(world, World.Item.DOOR)]
+	if world.shut_in:
+		return ["You have walled yourself in", "Face a wall and press E to take it back. With a door in your hand, you put that in instead."]
+	if world.held() == World.Item.WALL:
+		return ["Build a room", "Press E to set down a wall. Keep holding E and walk in a circle: the wall goes up beside you. Face a wall and press E to take it back."]
 	for bundle: Array in [
-		[World.Item.FIRE, "Set down your campfire", "Close to your stores is best."], [World.Item.HOUSE, "Set down the house", "It needs a lot of clear ground."],
+		[World.Item.FIRE, "Set down your campfire", "Close to your stores is best."], [World.Item.BED, "Set down the bed", "It has to be in a closed room with a door."],
 		[World.Item.GAMES, "Set down the game table", "Close to the fire is nice."], [World.Item.DRUM, "Set down the drum", "Close to the fire is nice."],
 		[World.Item.FLOWERS, "Set down the flower bed", "Close to the fire is nice."],
 	]:
@@ -55,7 +63,7 @@ static func next(world: World) -> PackedStringArray:
 	if world.phase() == World.Phase.DUSK and not world.evenings.spots.is_empty():
 		return ["The work is done", "Press E at the %s to sit down. A good evening makes your lantern burn longer tomorrow." % _name_of(world.evenings.spots[0].kind)]
 	if world.phase() == World.Phase.NIGHT:
-		return ["Time for bed", "Stand by the bed in your house and press E. The night is over quickly when you sleep."]
+		return ["Time for bed", "Stand by your bed and press E. The night is over quickly when you sleep."]
 	for p in world.helpers:
 		if p.chore < 0:
 			return _equip(world, p)
@@ -68,6 +76,12 @@ static func next(world: World) -> PackedStringArray:
 		return ["Wait by the fire", "Someone may have seen it. Or go to bed: you will find out in the morning."]
 	if world.helpers.is_empty() and you.pack.count(World.Item.AXE) == 0:
 		return ["Make yourself an axe", "You chop twice as fast with one. It takes 3 wood and 2 stone at the workbench."]
+	for room in world.rooms.all:
+		if not room.has_door:
+			return ["A room needs a door", "Make one at the workbench. Then face a wall of that room with the door in your hand, and press E."]
+	for p in world.helpers:
+		if p.bed == null and not p.sleeps_out:
+			return _house(world, p)
 	if world.evenings.spots.is_empty() and not world.helpers.is_empty():
 		return _cheer(world, world.helpers[0])
 	if not world.has_lantern():
@@ -75,12 +89,9 @@ static func next(world: World) -> PackedStringArray:
 	if world.lost != null:
 		return ["Go into the woods", "Follow the road east. Your lantern burns for about %d seconds, and fills up again beside your fire." % world.lantern_lasts()]
 	for p in world.helpers:
-		if p.home == null:
-			return ["Build %s a house" % p.name, "They sleep badly on the ground, and tired people work slower. A house takes 12 wood and 6 stone."]
-	for p in world.helpers:
 		if not p.settled:
 			return _cheer(world, p)
-	return ["Everyone is home", "You have a fire, a roof for everybody, and good evenings together. This is as far as the valley goes for now."]
+	return ["Everyone is home", "You have a fire, a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 
 # How to get someone to work who has no chore yet.
@@ -94,6 +105,16 @@ static func _equip(world: World, p: Person) -> PackedStringArray:
 		if world.you.pack.count(tool) > 0:
 			return ["Give %s a tool" % p.name, "Whatever you give becomes their chore. %s %s" % [_take_in_hand(world, tool), suits]]
 	return ["Make a tool for %s" % p.name, "Whatever tool you give becomes their chore. %s" % suits]
+
+
+# How to get someone off the ground at night.
+static func _house(world: World, p: Person) -> PackedStringArray:
+	for bed in world.rooms.beds:
+		if world.rooms.sleeper(world, bed) == null:
+			return ["%s can't use that bed yet" % p.name, world.rooms.problem(world, bed)]
+	if world.rooms.has_space(world):
+		return ["Make a bed for %s" % p.name, "They sleep badly on the ground, and tired people work slower. A bed fits in any room, even in your own."]
+	return ["Build a room for %s" % p.name, "There is no space for another bed. Two batches of walls and a door make a small room, or make one you have bigger."]
 
 
 # How to make someone feel at home: find out what they love, make it, and sit down at it with them.

@@ -9,7 +9,7 @@ const CHIPS := {
 	World.Kind.TREE: Look.CUT, World.Kind.ROCK: Look.ROCK_LIGHT, World.Kind.BUSH: Look.BUSH,
 	World.Kind.POND: Look.WATER_LIGHT, World.Kind.FIRE: Look.BLAZE, World.Kind.STORES: Look.CREAM_DIM,
 	World.Kind.BENCH: Look.CUT,
-}
+}  # everything you set down gives chips of wood
 
 var overlay: Overlay
 
@@ -47,11 +47,9 @@ func _init(world: World) -> void:
 		add_child(layer)
 	for tile: Vector2i in world.things:
 		_stand(world.things[tile])
-	for house in world.houses:
-		_wall_in(house)
 	world.added.connect(_stand)
 	world.removed.connect(_clear_away)
-	world.raised.connect(_wall_in)
+	world.rebuilt.connect(_redraw_walls)
 	world.struck.connect(_on_struck)
 	world.regrown.connect(func(thing: Thing) -> void: _props[thing].queue_redraw())
 
@@ -71,20 +69,22 @@ func _process(delta: float) -> void:
 
 
 func _stand(thing: Thing) -> void:
-	if thing.kind in [World.Kind.POND, World.Kind.WALL]:
-		return  # part of the ground, and of a house
+	if thing.kind in [World.Kind.POND, World.Kind.BED]:
+		return  # these lie on the ground
 	_props[thing] = Prop.new(thing)
 	_standing.add_child(_props[thing])
 
 
 func _clear_away(thing: Thing) -> void:
-	_props[thing].queue_free()
-	_props.erase(thing)
+	if _props.has(thing):
+		_props[thing].queue_free()
+		_props.erase(thing)
 
 
-func _wall_in(house: House) -> void:
-	_standing.add_child(Walls.new(house, false))
-	_standing.add_child(Walls.new(house, true))
+# A wall looks different once there is another one beside it, or a room behind it.
+func _redraw_walls() -> void:
+	for piece in _world.rooms.pieces:
+		_props[piece].queue_redraw()
 
 
 # Trees just south of you would cover you, so they turn see-through.
@@ -120,7 +120,7 @@ func _on_struck(thing: Thing) -> void:
 	chips.initial_velocity_max = 150.0
 	chips.scale_amount_min = 3.0
 	chips.scale_amount_max = 6.0
-	chips.color = CHIPS[thing.kind]
+	chips.color = CHIPS.get(thing.kind, Look.CUT)
 	chips.finished.connect(chips.queue_free)
 	add_child(chips)
 	move_child(chips, _night.get_index())

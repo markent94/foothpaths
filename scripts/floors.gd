@@ -1,7 +1,7 @@
 class_name Floors
 extends Sketch
-## What lies on the ground and under everyone's feet: the rooms inside houses, and bedrolls with
-## whoever is asleep in them. Houses have no roof, so you look straight into the room.
+## What lies on the ground and under everyone's feet: the floors of rooms, and beds and bedrolls with whoever is asleep
+## in them. Rooms have no roof, so you look straight into them.
 
 var _world: World
 var _time := 0.0
@@ -17,31 +17,44 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	for house in _world.houses:
-		_draw_room(house)
-	for p in _world.helpers:
-		if p.home == null:
+	for room in _world.rooms.all:
+		_draw_floor(room)
+	for piece in _world.rooms.pieces:
+		if piece.kind == World.Kind.DOOR:
+			_draw_mat(piece)
+	for bed in _world.rooms.beds:
+		_draw_bed(bed.centre(), _world.rooms.sleeper(_world, bed), true)
+	for p: Person in _world.helpers + [_world.you]:
+		if p.bed == null and (p != _world.you or p.doing == World.Doing.ASLEEP):
 			_draw_bed(p.camp + Vector2(0.0, 0.1), p, false)
 
 
-func _draw_room(house: House) -> void:
-	var from := Vector2(house.tile)
-	var size := Vector2(House.SIZE)
-	box(from.x + 0.05, from.y + 0.05, size.x - 0.1, size.y - 0.05, Look.FLOOR)
-	for k in range(1, 9):
-		line(from + Vector2(0.1, k * 0.45), from + Vector2(size.x - 0.1, k * 0.45), Color(Look.LOG_DARK, 0.3), 0.03)
-	box(from.x + 1.6, from.y + 1.35, 1.9, 1.2, Look.RUG, Look.INK, 0.03)
-	box(from.x + 1.73, from.y + 1.48, 1.64, 0.94, Color.TRANSPARENT, Look.CREAM, 0.03)
+# Planks, up to the middle of the walls around them, and a rug if the room is a plain rectangle with space for one.
+func _draw_floor(room: Rooms.Room) -> void:
+	for tile: Vector2i in room.tiles:
+		var ground := Rect2(tile, Vector2.ONE)
+		for side in Rooms.SIDES:
+			if not room.tiles.has(tile + side):
+				ground = ground.merge(Rect2(Vector2(tile) + Vector2(side) * 0.5, Vector2.ONE))
+		box(ground.position.x, ground.position.y, ground.size.x + 0.01, ground.size.y + 0.01, Look.FLOOR)
+	for tile: Vector2i in room.tiles:
+		var from := tile.x - (0.0 if room.tiles.has(tile + Vector2i.LEFT) else 0.5)
+		var to := tile.x + (1.0 if room.tiles.has(tile + Vector2i.RIGHT) else 1.5)
+		for k in 2:
+			line(Vector2(from, tile.y + 0.25 + k * 0.5), Vector2(to, tile.y + 0.25 + k * 0.5), Color(Look.LOG_DARK, 0.3), 0.03)
+	var bounds := Rect2(room.bounds())
+	if bounds.get_area() == room.tiles.size() and bounds.size.x >= 3.0 and bounds.size.y >= 2.0:
+		var rug := Rect2(bounds.get_center(), Vector2.ZERO).grow_individual(bounds.size.x * 0.27, bounds.size.y * 0.24, bounds.size.x * 0.27, bounds.size.y * 0.24)
+		box(rug.position.x, rug.position.y, rug.size.x, rug.size.y, Look.RUG, Look.INK, 0.03)
+		rug = rug.grow(-0.13)
+		box(rug.position.x, rug.position.y, rug.size.x, rug.size.y, Color.TRANSPARENT, Look.CREAM, 0.03)
 
-	# a table with a candle that burns in the dark
-	var table := house.table()
-	box(table.x - 0.38, table.y - 0.3, 0.76, 0.56, Look.LOG, Look.INK)
-	disc(table + Vector2(0.0, -0.06), 0.13, Look.CREAM, Look.INK, 0.03)
-	disc(table + Vector2(0.0, -0.06), 0.07, Look.CREAM_DIM if _world.phase() == World.Phase.DAY else Look.FLAME)
 
-	_draw_bed(house.bed(), house.owner, true)
-	var door := Vector2(house.door())
-	box(door.x + 0.1, door.y + 0.35, 0.8, 0.45, Look.TIMBER, Look.LOG_DARK, 0.03)
+func _draw_mat(door: Thing) -> void:
+	if door.joins & 3 != 0 or door.joins == 0:  # in a wall that runs from left to right
+		box(door.tile.x + 0.12, door.tile.y + 0.62, 0.76, 0.42, Look.TIMBER, Look.LOG_DARK, 0.03)
+	else:
+		box(door.tile.x + 0.29, door.tile.y + 0.15, 0.42, 0.7, Look.TIMBER, Look.LOG_DARK, 0.03)
 
 
 # A bed, or a bedroll on the ground, its blanket in the sleeper's colour and folded back while it is empty.

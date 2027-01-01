@@ -35,7 +35,7 @@ class Slot:
 		if inside == Pack.EMPTY:
 			return
 		Icons.item(self, inside.x, Vector2(15, 14), 34.0)
-		if inside.x in World.MATERIALS:
+		if inside.x in World.STACKED:
 			draw_string_outline(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, 5, Look.SIGN_DEEP)
 			draw_string(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, Look.CREAM)
 
@@ -131,6 +131,7 @@ func _init(world: World) -> void:
 	over.add_child(bench)
 	add_child(over)
 	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	over.offset_top = 120.0  # clear of what to do next
 
 	_news_box.add_child(_news)
 	_news_box.visible = false

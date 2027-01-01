@@ -14,14 +14,14 @@ extends RefCounted
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
 ## burns. Without light they catch you, and you come round at home without what you gathered.
 ##
-## Murks, Evenings (what people do after work), Folk (who turns up), Ways (getting around) and Planting (laying out the map) hold the rest of
-## the rules.
+## Murks, Evenings (what people do after work), Rooms (walls, and who sleeps where), Folk (who turns up), Ways (getting
+## around) and Planting (laying out the map) hold the rest of the rules.
 ##
 ## Distances are in tiles and times in seconds.
 
 signal added(thing: Thing)  # something new stands in the valley
 signal removed(thing: Thing)
-signal raised(house: House)
+signal rebuilt  # walls or doors have changed
 signal struck(thing: Thing)  # a blow landed, or a piece came off
 signal regrown(thing: Thing)
 signal gained(at: Vector2, item: int)
@@ -29,8 +29,8 @@ signal said(who: Person, line: String)
 signal told(text: String)  # news worth a line across the screen
 signal bench_used  # you want to make something
 
-enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, HOUSE, GAMES, DRUM, FLOWERS }
-enum Kind { TREE, BUSH, ROCK, POND, THICKET, WALL, STORES, BENCH, FIRE, GAMES, DRUM, FLOWERS }
+enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS }
+enum Kind { TREE, BUSH, ROCK, POND, THICKET, STORES, BENCH, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS }
 enum Phase { DAY, DUSK, NIGHT }
 enum Doing { STANDING, WALKING, WORKING, SITTING, PLAYING, ASLEEP }
 
@@ -50,9 +50,10 @@ const YOUR_SPEED := 4.0
 const THEIR_SPEED := 2.7
 const WEAK_PACE := 0.6  # how fast you walk, and helpers walk and work, while weak
 const REACH := 1.35  # how far you can use things from
+const NEXT_TO := 1.6  # how far apart the middles of two tiles side by side are at most, and a little more
 const PEOPLE_FIRST := 0.4  # how much closer people count as being, so that you can talk beside a fire
 const SLOTS := 8  # in your pack
-const STACK := 8  # how many pieces of one material fit in a slot
+const STACK := 8  # how many of the same piece fit in a slot
 const THEIR_ROOM := 4  # how many pieces a helper carries
 const EXTRA_ROOM := 2  # and how many more once they feel at home
 const HOMELY := 8.0  # how close to the stores counts as being at home
@@ -65,8 +66,9 @@ const SLEEP_SECONDS := 60.0
 const BEDROLL_REST := 0.6  # the most that a night on the ground gives; a bed gives all of it
 const HELPERS_LOW := 0.25  # helpers with this little left of something are weak, and you can see it
 
-const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "house", "game table", "drum", "flower bed"]
+const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "wall", "door", "bed", "game table", "drum", "flower bed"]
 const MATERIALS: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE]  # what you gather; the rest is made
+const STACKED: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE, Item.WALL]  # what shares a slot with more of its kind
 const TOOL_OF := {Item.FOOD: Item.BASKET, Item.WATER: Item.BUCKET, Item.WOOD: Item.AXE, Item.STONE: Item.PICK}
 const SOURCE := {Kind.TREE: Item.WOOD, Kind.BUSH: Item.FOOD, Kind.ROCK: Item.STONE, Kind.POND: Item.WATER}
 const YIELD := {Kind.TREE: 3, Kind.BUSH: 4, Kind.ROCK: 4}  # a pond never runs dry
@@ -84,17 +86,23 @@ const COSTS := {
 	Item.BASKET: {Item.WOOD: 4},
 	Item.BUCKET: {Item.WOOD: 4},
 	Item.PICK: {Item.WOOD: 3, Item.STONE: 3},
-	Item.HOUSE: {Item.WOOD: 12, Item.STONE: 6},
+	Item.WALL: {Item.WOOD: 4, Item.STONE: 2},
+	Item.DOOR: {Item.WOOD: 2},
+	Item.BED: {Item.WOOD: 4},
 	Item.GAMES: {Item.WOOD: 4, Item.STONE: 1},
 	Item.DRUM: {Item.WOOD: 4},
 	Item.FLOWERS: {Item.WOOD: 2, Item.WATER: 3},
+}
+const MAKES := {Item.WALL: 8}  # how many you get at once; one of everything else
+const BECOMES := {  # what you can set down, and what it is once it stands there
+	Item.FIRE: Kind.FIRE, Item.WALL: Kind.WALL, Item.DOOR: Kind.DOOR, Item.BED: Kind.BED,
+	Item.GAMES: Kind.GAMES, Item.DRUM: Kind.DRUM, Item.FLOWERS: Kind.FLOWERS,
 }
 
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 28.0  # how long one wood burns
 const FIRE_LIGHT := 6.5
 const EMBER_LIGHT := 2.2  # a fire with nothing to burn
-const HOUSE_LIGHT := 3.6
 const CANDLE_LIGHT := 1.7  # beside whoever is lost
 const LANTERN_LIGHT := 3.8
 const LANTERN_SECONDS := 60.0
@@ -123,13 +131,13 @@ var time := 0.0
 var things := {}  # Vector2i -> Thing
 var ways := Ways.new(things)
 var fires: Array[Thing] = []
-var houses: Array[House] = []
 var stores: Thing
 var bench: Thing
 var store := PackedInt32Array([3, 3, 0, 0])  # what is in the stores, by Item
 var lights: Array[Vector3] = []  # x, y, radius
 var murks: Murks
 var evenings := Evenings.new()
+var rooms := Rooms.new()
 
 var you: Person
 var helpers: Array[Person] = []
@@ -141,10 +149,13 @@ var using := false  # the use key is held down
 var hand := 0  # which slot of your pack is in your hand
 var oil := 1.0  # how full the lantern is
 var falls := 0  # how often the dark has caught you
+var shut_in := false  # there is no way from you to the stores
 
 var _growing: Array[Thing] = []
 var _sources: Array[Thing] = []
 var _busy_with: Thing  # what you are working on while the use key is down
+var _wall_side := Vector2i.ZERO  # on which side of you a wall is going up as you walk, if any
+var _wall_along := Vector2i.ZERO  # and which way you are walking beside it
 var _welcomed := false
 var _call_in := 2.0
 var _crumbs := PackedVector2Array()  # your steps, for whoever follows you
@@ -157,18 +168,18 @@ func _init(map_seed: int) -> void:
 	murks = Murks.new(_rng)
 	_folk = Folk.new(_rng)
 
-	var home := _raise_house(Vector2i(11, 15))
+	Planting.home(self)
 	stores = add(Kind.STORES, Vector2i(18, 19))
 	bench = add(Kind.BENCH, Vector2i(15, 19))
 	hideout = Planting.woods(self, _rng)
 	Planting.meadow(self, _rng)
-	Planting.road(ways, home)
+	Planting.road(ways)
 
 	you = Person.new()
 	you.pos = Vector2(13.5, 20.5)
 	you.pack = Pack.new(SLOTS, STACK)
-	you.home = home
-	home.owner = you
+	you.bed = rooms.beds[0]
+	rooms.survey(things)
 	lost = _folk.meet(hideout)
 	lost.doing = Doing.SITTING
 	lights = _find_lights()
@@ -191,6 +202,7 @@ func step(dt: float) -> void:
 		_step_fire(fire, dt)
 	_step_you(dt)
 	_step_lantern(dt)
+	_swing_doors(dt)
 	lights = _find_lights()
 	_step_newcomer()
 	for p in helpers:
@@ -226,6 +238,8 @@ func is_dark(at: Vector2) -> bool:
 
 
 func is_lit(at: Vector2) -> bool:
+	if rooms.at(Vector2i(at.floor())) != null:
+		return true
 	for l in lights:
 		if at.distance_squared_to(Vector2(l.x, l.y)) <= l.z * l.z:
 			return true
@@ -256,8 +270,8 @@ func _find_lights() -> Array[Vector3]:
 	var found: Array[Vector3] = []
 	for fire in fires:
 		found.append(_light(fire.centre(), fire_light(fire)))
-	for house in houses:
-		found.append(_light(house.middle(), HOUSE_LIGHT))
+	for room in rooms.all:
+		found.append(room.light())
 	if lost != null:
 		found.append(_light(hideout, CANDLE_LIGHT))
 	if lantern_light() > 0.0:
@@ -281,12 +295,12 @@ func _step_fire(fire: Thing, dt: float) -> void:
 		fire.glow = move_toward(fire.glow, 0.0, dt * 0.2)
 
 
-# The lantern burns only where nothing else gives light, and fills up again beside a fire or at home.
+# The lantern burns only where nothing else gives light, and fills up again beside a fire or in a room.
 func _step_lantern(dt: float) -> void:
 	if not has_lantern():
 		return
 	var before := oil * lantern_lasts()
-	if fires.any(func(f: Thing) -> bool: return f.centre().distance_to(you.pos) < 3.0) or you.home.middle().distance_to(you.pos) < 3.5:
+	if fires.any(func(f: Thing) -> bool: return f.centre().distance_to(you.pos) < 3.0) or rooms.at(Vector2i(you.pos.floor())) != null:
 		oil = minf(1.0, oil + dt / REFILL_SECONDS)
 	elif lantern_light() > 0.0 and is_dark(you.pos):
 		oil = maxf(0.0, oil - dt / lantern_lasts())
@@ -299,20 +313,23 @@ func _step_lantern(dt: float) -> void:
 
 # ---- you ----
 
-## What you could use from where you stand: a Thing, a Person, your own House for its bed, or null.
+## What you could use from where you stand: a Thing, a Person, or null.
 func target() -> Variant:
 	if you.doing == Doing.ASLEEP:
 		return null
 	if using and _busy_with != null and _usable(_busy_with) and _busy_with.centre().distance_to(you.pos) < REACH:
 		return _busy_with
+	var ahead: Thing = things.get(site(Item.WALL))
+	if ahead != null and ahead.kind in [Kind.WALL, Kind.DOOR] and (shut_in or held() in [Item.WALL, Item.DOOR]):
+		return ahead
 	var best: Variant = null
 	var closest := INF
 	var here := Vector2i(you.pos.floor())
 	for y in range(here.y - 2, here.y + 3):
 		for x in range(here.x - 2, here.x + 3):
 			var thing: Thing = things.get(Vector2i(x, y))
-			if thing != null and _usable(thing) and _nearness(thing.centre()) < closest:
-				closest = _nearness(thing.centre())
+			if thing != null and _usable(thing) and _nearness(thing.closest(you.pos)) < closest:
+				closest = _nearness(thing.closest(you.pos))
 				best = thing
 	var people := helpers.duplicate()
 	if lost != null and not following:
@@ -323,15 +340,11 @@ func target() -> Variant:
 		if p.doing != Doing.ASLEEP and not sit_first and _nearness(p.pos) - PEOPLE_FIRST < closest:
 			closest = _nearness(p.pos) - PEOPLE_FIRST
 			best = p
-	if _nearness(you.home.bed()) < closest:
-		best = you.home
 	return best
 
 
 ## What using the target does, as [text, possible]. The text is empty if there is no target.
 func prompt(what: Variant) -> Array:
-	if what is House:
-		return ["Sleep until morning", true] if may_sleep() else ["You are not tired yet", false]
 	if what is Person:
 		if what == lost:
 			return ["Take %s home" % lost.name, true]
@@ -352,10 +365,20 @@ func prompt(what: Variant) -> Array:
 			return ["Add wood, %s" % level, true] if have(Item.WOOD) > 0 else ["Needs wood, %s" % level, false]
 		if what.kind in Evenings.DOES and phase() != Phase.DAY:
 			return [Evenings.DOES[what.kind], true] if evenings.free_chair(self, what, you) >= 0 else ["Every seat is taken", false]
-		var item: int = Evenings.KINDS.find_key(what.kind) if what.kind in Evenings.DOES else SOURCE[what.kind]
-		if you.pack.room_for(item) < 0:
+		if what.kind == Kind.BED and may_sleep():
+			var sleeper := rooms.sleeper(self, what)
+			return ["Sleep until morning", true] if sleeper in [you, null] else ["%s sleeps here" % sleeper.name, false]
+		if what == you.bed and not held() in [Item.WALL, Item.DOOR]:
+			return ["You are not tired yet", false]
+		var item: int = SOURCE[what.kind] if SOURCE.has(what.kind) else BECOMES.find_key(what.kind)
+		if you.pack.room_for(item) < 0 and not (shut_in and what.kind == Kind.WALL):
 			return ["Your pack is full", false]
-		if what.kind in Evenings.DOES:
+		if what.kind in [Kind.WALL, Kind.DOOR]:
+			return ["Take the %s back" % ITEM_NAMES[item], true]
+		if what.kind == Kind.BED:
+			var problem := rooms.problem(self, what)
+			return ["Pick up the bed" if problem == "" else "Pick up the bed. %s" % problem, true]
+		if BECOMES.has(item):
 			return ["Pick up the %s" % ITEM_NAMES[item], true]
 		match what.kind:
 			Kind.TREE:
@@ -371,19 +394,17 @@ func prompt(what: Variant) -> Array:
 
 ## Whether the target is worked on by holding the key down instead of pressing it once.
 func is_held(what: Variant) -> bool:
-	return what is Thing and not what.kind in [Kind.STORES, Kind.BENCH] and not what.kind in Evenings.DOES
+	return what is Thing and (SOURCE.has(what.kind) or what.kind == Kind.FIRE)
 
 
 ## The use key was pressed. Chores go on for as long as it stays down; everything else happens once.
 func use() -> void:
+	_wall_side = Vector2i.ZERO
 	if can_set_down():
 		_set_down()
 		return
 	var what: Variant = target()
-	if what is House:
-		if may_sleep():
-			_go_to_bed()
-	elif what is Person:
+	if what is Person:
 		if what == lost:
 			following = true
 			_crumbs.clear()
@@ -396,8 +417,12 @@ func use() -> void:
 		_unload(you)
 	elif what is Thing and what.kind == Kind.BENCH:
 		bench_used.emit()
-	elif what is Thing and what.kind in Evenings.DOES and prompt(what)[1]:
-		if phase() == Phase.DAY:
+	elif what is Thing and BECOMES.values().has(what.kind) and what.kind != Kind.FIRE and prompt(what)[1]:
+		if what.kind == Kind.BED and may_sleep():
+			you.bed = what
+			rooms.share(self)
+			_go_to_bed()
+		elif phase() == Phase.DAY or not what.kind in Evenings.DOES:
 			_pick_up(what)
 		else:
 			you.chair = evenings.free_chair(self, what, you)
@@ -437,7 +462,7 @@ func why_not(item: int) -> String:
 			needs.append("%d more %s" % [COSTS[item][material] - have(material), ITEM_NAMES[material]])
 	if not needs.is_empty():
 		return "You need %s for that." % " and ".join(needs)
-	return "Your pack is full. Put something away first." if you.pack.room_for(item) < 0 else ""
+	return "Your pack is full. Put something away first." if not you.pack.can_take(item, MAKES.get(item, 1)) else ""
 
 
 ## Makes something out of what is in your pack and the stores, and puts it in your hand.
@@ -445,97 +470,161 @@ func craft(item: int) -> void:
 	if why_not(item) != "":
 		return
 	_pay(COSTS[item])
-	hand = you.pack.add(item)
+	for n: int in MAKES.get(item, 1):
+		hand = you.pack.add(item)
 	if item == Item.LANTERN:
 		oil = 1.0
 	struck.emit(bench)
 
 
-## The building in your hand, as an Item, or -1.
+## What is in your hand to set down, as an Item, or -1.
 func placing() -> int:
-	return held() if (held() in [Item.FIRE, Item.HOUSE] or held() in Evenings.KINDS) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
+	return held() if BECOMES.has(held()) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
 
 
-## Whether the use key sets down the building in your hand. While something is in the way, you use that instead.
+## Whether the use key sets down what is in your hand. While something is in the way, you use that instead.
 func can_set_down() -> bool:
 	return placing() >= 0 and fits(placing(), site(placing()))
 
 
-## Where a building would go: right in front of you. For a house this is its north-west corner.
+## Where something would go: right in front of you. For a bed this is the end with the pillow.
 func site(building: int) -> Vector2i:
 	var here := Vector2i(you.pos.floor())
-	var ahead := Vector2i(0, 1 if you.face.y > 0.0 else -1)
-	if absf(you.face.x) > absf(you.face.y):
-		ahead = Vector2i(1 if you.face.x > 0.0 else -1, 0)
-	if building != Item.HOUSE:
-		return here + ahead
-	match ahead:
-		Vector2i.LEFT:
-			return here + Vector2i(-House.SIZE.x, -2)
-		Vector2i.RIGHT:
-			return here + Vector2i(1, -2)
-		Vector2i.DOWN:
-			return here + Vector2i(-2, 1)
-	return here + Vector2i(-2, -House.SIZE.y - 1)
+	var ahead := here + _toward(you.face)
+	if building == Item.BED and (ahead.y < here.y or (ahead.y == here.y and not is_free(building, ahead))):
+		return ahead + Vector2i.UP
+	return ahead
 
 
-## Every tile a building needs free: a house also needs its doorstep and the ground either side of it, and a
-## pastime needs its seats.
+# The side that a direction points to most.
+func _toward(way: Vector2) -> Vector2i:
+	if absf(way.x) > absf(way.y):
+		return Vector2i.RIGHT if way.x > 0.0 else Vector2i.LEFT
+	return Vector2i.DOWN if way.y > 0.0 else Vector2i.UP
+
+
+## Every tile that something needs free: a pastime also needs its seats.
 func footprint(building: int, tile: Vector2i) -> Array[Vector2i]:
-	if building == Item.FIRE:
-		return [tile]
+	var tiles := Thing.tiles_of(BECOMES[building], tile)
 	if building in Evenings.KINDS:
-		var all := evenings.seat_tiles(tile)
-		all.append(tile)
-		return all
-	var tiles: Array[Vector2i] = []
-	for y in House.SIZE.y:
-		for x in House.SIZE.x:
-			tiles.append(tile + Vector2i(x, y))
-	for x in range(1, 4):
-		tiles.append(tile + Vector2i(x, House.SIZE.y))
+		tiles.append_array(evenings.seat_tiles(tile))
 	return tiles
 
 
-func fits(building: int, tile: Vector2i) -> bool:
+## Whether nothing stands where something would go. A door can also go into a wall. Apart from walls, nothing can go
+## right before a door.
+func is_free(building: int, tile: Vector2i) -> bool:
+	if building == Item.DOOR and things.has(tile) and things[tile].kind == Kind.WALL:
+		return true
 	for t in footprint(building, tile):
-		if ways.is_solid(t) or evenings.is_seat(t):
+		if ways.is_solid(t) or things.has(t) or evenings.is_seat(t):
 			return false
-		var in_the_way := t == tile or building == Item.HOUSE  # you can stand where a seat will be
-		if in_the_way and t == Vector2i(you.pos.floor()):
+	if building in [Item.WALL, Item.DOOR]:
+		return true
+	for t in Thing.tiles_of(BECOMES[building], tile):
+		for side in Rooms.SIDES:
+			if things.has(t + side) and things[t + side].kind == Kind.DOOR:
+				return false
+	return true
+
+
+## Whether it is free, and nobody is in the way. You can stand where a seat will be.
+func fits(building: int, tile: Vector2i) -> bool:
+	if not is_free(building, tile):
+		return false
+	var taken := Thing.tiles_of(BECOMES[building], tile)
+	for p: Person in helpers + [you]:
+		var at := Vector2i(p.pos.floor())
+		if at in taken or (p.doing == Doing.ASLEEP and at + Vector2i.DOWN in taken):
 			return false
-		for house in houses:
-			if Rect2i(house.tile, House.SIZE).has_point(t) or t == house.doorstep():
-				return false
-		for p in helpers:
-			if (in_the_way and t == Vector2i(p.pos.floor())) or (p.home == null and t - Vector2i(p.camp.floor()) in [Vector2i.ZERO, Vector2i.DOWN]):
-				return false
 	return true
 
 
 func _set_down() -> void:
 	var building := placing()
-	var tile := site(building)
-	you.pack.slots[hand] = Pack.EMPTY
-	if building != Item.HOUSE:
-		add(Evenings.KINDS.get(building, Kind.FIRE), tile)
+	if building == Item.WALL:
+		_wall_side = _toward(you.face)
+		_wall_along = Vector2i.ZERO
+	_put(building, site(building))
+
+
+# Puts up one of what is in your hand. If there are more of them in your pack, the next one is in your hand.
+func _put(building: int, tile: Vector2i) -> void:
+	var left := you.pack.slots[hand].y - 1
+	you.pack.slots[hand] = Vector2i(building, left) if left > 0 else Pack.EMPTY
+	if left == 0 and you.pack.count(building) > 0:
+		hand = you.pack.find(building)
+	if things.has(tile):  # a door that goes into a wall
+		_take_away(things[tile])
+		if you.pack.room_for(Item.WALL) >= 0:
+			you.pack.add(Item.WALL)
+	struck.emit(add(BECOMES[building], tile))
+	_after_building()
+
+
+# Takes something you made back into your hand. When you are shut in with a full pack, a wall just comes down.
+func _pick_up(thing: Thing) -> void:
+	_take_away(thing)
+	var item: int = BECOMES.find_key(thing.kind)
+	if you.pack.room_for(item) >= 0:
+		hand = you.pack.add(item)
+	_after_building()
+
+
+func _take_away(thing: Thing) -> void:
+	for tile in thing.tiles():
+		things.erase(tile)
+		ways.open(tile)
+	evenings.spots.erase(thing)
+	rooms.pieces.erase(thing)
+	rooms.beds.erase(thing)
+	removed.emit(thing)
+
+
+# Works out again which rooms there are, who sleeps where, and whether you have shut yourself in.
+func _after_building() -> void:
+	var closed := rooms.all.size()
+	var finished := rooms.count_with_door()
+	rooms.survey(things)
+	if rooms.count_with_door() > finished:
+		told.emit("That makes a room! Put as many beds in it as you like.")
+	elif rooms.all.size() > closed:
+		told.emit("The walls are closed. Now it needs a door.")
+	rooms.share(self)
+	_look_for_a_way_out()
+	rebuilt.emit()
+
+
+func _look_for_a_way_out() -> void:
+	var way := ways.route(you.pos, stores.centre())
+	shut_in = (you.pos if way.is_empty() else way[-1]).distance_to(stores.centre()) > NEXT_TO
+
+
+# With the key held down after you set down a wall, the wall goes on beside you as you walk, and it turns corners with you.
+func _go_on_building() -> void:
+	if not using or held() != Item.WALL:
+		_wall_side = Vector2i.ZERO
+	if _wall_side == Vector2i.ZERO or heading == Vector2.ZERO:
 		return
-	var house := _raise_house(tile)
-	for p in helpers:
-		if p.home == null:
-			p.home = house
-			house.owner = p
-			told.emit("%s has a home now." % p.name)
-			return
+	var here := Vector2i(you.pos.floor())
+	var going := _toward(heading)
+	if going == -_wall_side:
+		if _wall_along != Vector2i.ZERO:
+			_go_on_with(here + _wall_side + _wall_along)
+		_wall_side = _wall_along
+	if going != _wall_side:
+		_wall_along = going
+	if _wall_side == Vector2i.ZERO:
+		return
+	_go_on_with(here + _wall_side)
+	var ahead: Thing = things.get(here + _wall_along)
+	if ahead != null and ahead.kind == Kind.WALL:
+		_go_on_with(here + _wall_side + _wall_along)
 
 
-# Takes a pastime back into your hand.
-func _pick_up(spot: Thing) -> void:
-	things.erase(spot.tile)
-	ways.open(spot.tile)
-	evenings.spots.erase(spot)
-	hand = you.pack.add(Evenings.KINDS.find_key(spot.kind))
-	removed.emit(spot)
+func _go_on_with(tile: Vector2i) -> void:
+	if held() == Item.WALL and fits(Item.WALL, tile):
+		_put(Item.WALL, tile)
 
 
 func _pay(cost: Dictionary) -> void:
@@ -552,7 +641,7 @@ func _usable(thing: Thing) -> bool:
 		return you.pack.gathered() > 0
 	if thing.kind in Evenings.DOES:
 		return thing != you.spot
-	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE]
+	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE, Kind.BED]
 
 
 # How close something is, counting what you face as a little closer. INF when out of reach.
@@ -567,8 +656,9 @@ func _step_you(dt: float) -> void:
 		you.rest = minf(1.0, you.rest + dt / SLEEP_SECONDS)
 		if you.rest == 1.0 and phase() == Phase.DAY:
 			you.doing = Doing.STANDING
-			you.pos = you.home.beside_bed()
+			you.pos = bedside(you)
 			you.face = Vector2.DOWN
+			_look_for_a_way_out()
 			told.emit("Day %d%s" % [day(), ". After that evening, your lantern burns longer." if you.joy > 0.2 else ""])
 		return
 	you.rest = maxf(0.0, you.rest - dt / AWAKE_SECONDS)
@@ -585,6 +675,7 @@ func _step_you(dt: float) -> void:
 		var stride := you.face * minf(1.0, heading.length()) * YOUR_SPEED * _pace(you) * dt
 		ways.tread(you.pos, stride.length())
 		you.pos = ways.push_clear(you.pos + stride)
+		_go_on_building()
 	elif _busy_with != null and _work_on(you, _busy_with, dt):
 		you.doing = Doing.WORKING
 		you.face = you.pos.direction_to(_busy_with.centre())
@@ -594,8 +685,10 @@ func _step_you(dt: float) -> void:
 
 
 func _go_to_bed() -> void:
+	if you.bed == null:
+		you.camp = free_spot(you)
 	you.doing = Doing.ASLEEP
-	you.pos = you.home.bed()
+	you.pos = you.lies_at()
 	you.work = 0.0
 	you.spot = null
 
@@ -614,7 +707,7 @@ func _chat(p: Person) -> void:
 	p.met = true
 	p.face = p.pos.direction_to(you.pos)
 	var lack := p.lack(HELPERS_LOW)
-	if lack == Person.Need.REST and p.home == null:
+	if lack == Person.Need.REST and p.bed == null and not p.sleeps_out:
 		said.emit(p, BAD_SLEEP)
 	elif lack >= 0:
 		said.emit(p, LACKS[lack])
@@ -727,12 +820,14 @@ func _step_newcomer() -> void:
 
 func _settle_in(p: Person) -> void:
 	helpers.append(p)
-	for house in houses:
-		if house.owner == null:
-			house.owner = p
-			p.home = house
-			return
-	p.camp = _free_spot(p)
+	p.camp = free_spot(p)
+	rooms.share(self)
+
+
+## Where someone stands before they lie down.
+func bedside(p: Person) -> Vector2:
+	var side := rooms.side_of(self, p.bed) if p.bed != null else p.camp
+	return ways.push_clear(p.bed.centre()) if side == Vector2.INF else side
 
 
 # The fire people gather at: the one closest to the stores, if any is close enough.
@@ -746,15 +841,20 @@ func _home_fire() -> Thing:
 	return best
 
 
-# A free tile for a bedroll, close to the fire, or to the stores while there is none.
-func _free_spot(p: Person) -> Vector2:
+## Whether a bedroll can lie on a tile. It is longer than a tile, so the one below has to be free too.
+func is_open_ground(tile: Vector2i) -> bool:
+	return rooms.at(tile) == null and is_free(Item.FIRE, tile) and is_free(Item.FIRE, tile + Vector2i.DOWN)
+
+
+## A place for a bedroll, close to the fire, or to the stores while there is none.
+func free_spot(p: Person) -> Vector2:
 	var fire := _home_fire()
 	var around := fire if fire != null else stores
-	for ring: float in [1.6, 2.3, 3.2]:
+	for ring: float in [1.6, 2.3, 3.2, 4.2]:
 		for k in 8:
 			var tile := Vector2i((around.centre() + Vector2.from_angle(PI * 0.75 + k * TAU / 8.0) * ring).floor())
-			var taken := helpers.any(func(o: Person) -> bool: return o != p and o.home == null and Vector2i(o.camp.floor()) == tile)
-			if not taken and fits(Item.FIRE, tile) and fits(Item.FIRE, tile + Vector2i.DOWN):  # a bedroll is longer than a tile
+			var taken := helpers.any(func(o: Person) -> bool: return o != p and o.bed == null and Vector2i(o.camp.floor()) == tile)
+			if not taken and is_open_ground(tile):
 				return Vector2(tile) + MIDDLE
 	return around.centre() + Vector2(0.0, 1.2)
 
@@ -767,7 +867,7 @@ func _seat(p: Person) -> Vector2:
 		var at := around.centre() + Vector2.from_angle(helpers.find(p) * 2.1 + k * TAU / 8.0) * 1.3
 		if not ways.is_solid(Vector2i(at.floor())):
 			return at
-	return p.bedside()
+	return bedside(p)
 
 
 func _step_helper(p: Person, dt: float) -> void:
@@ -781,18 +881,22 @@ func _step_helper(p: Person, dt: float) -> void:
 		p.spot = null
 	if phase() == Phase.NIGHT:
 		if p.doing == Doing.ASLEEP:
-			if p.home != null or p.rest < BEDROLL_REST:
+			if p.bed != null or p.sleeps_out or p.rest < BEDROLL_REST:
 				p.rest = minf(1.0, p.rest + dt / SLEEP_SECONDS)
 			return
 		if p.pack.gathered() > 0:
 			_deliver(p, dt)
-		elif _go(p, p.bedside(), dt, 0.1):
+		elif _go(p, bedside(p), dt, 0.1):
 			p.doing = Doing.ASLEEP
-			p.pos = p.bed()
+			p.pos = p.lies_at()
+		elif _is_stuck(p):  # they lie down where they are
+			p.bed = null
+			p.camp = p.pos
 		return
 	if p.doing == Doing.ASLEEP:
 		p.doing = Doing.STANDING
-		p.pos = p.bedside()
+		p.pos = bedside(p)
+		rooms.share(self)
 	if p.pack.gathered() >= p.pack.slots.size() or (p.pack.gathered() > 0 and phase() == Phase.DUSK):
 		_deliver(p, dt)
 	elif phase() == Phase.DUSK:
@@ -814,6 +918,8 @@ func _unwind(p: Person, dt: float) -> void:
 		evenings.enjoy(self, p, dt)
 		if not p.settled and p.spot.kind == p.loves and p.joy > 0.2 and you.doing == Doing.PLAYING and you.spot == p.spot:
 			_open_up(p)
+	elif _is_stuck(p):
+		p.barred.append(p.spot)
 
 
 # You have sat down with them at what they love: they tell you about it, and from now on this is their home.
@@ -845,6 +951,9 @@ func _gather(p: Person, dt: float) -> void:
 			_sit_down(p, dt)
 	elif _go(p, p.goal.centre(), dt, 1.1) and _work_on(p, p.goal, dt):
 		p.doing = Doing.WORKING
+	elif _is_stuck(p):
+		p.barred.append(p.goal)
+		p.goal = null
 
 
 # The handiest source for their chore: close to them and to the stores, out of the woods, and not someone else's.
@@ -852,7 +961,7 @@ func _find_source(p: Person) -> Thing:
 	var best: Thing = null
 	var closest := INF
 	for thing in _sources:
-		if SOURCE[thing.kind] != p.chore or not _usable(thing) or thing.tile.x > GLOOM_FROM - 2.0:
+		if SOURCE[thing.kind] != p.chore or not _usable(thing) or thing in p.barred or thing.tile.x > GLOOM_FROM - 2.0:
 			continue
 		var trek := thing.centre().distance_to(p.pos) + thing.centre().distance_to(stores.centre())
 		if trek >= closest or (thing.kind != Kind.POND and helpers.any(func(o: Person) -> bool: return o != p and o.goal == thing)):
@@ -874,17 +983,22 @@ func _deliver(p: Person, dt: float) -> void:
 		_unload(p)
 
 
-# Walks a helper toward a point. Returns true once within reach of it, or as near as they can get.
+# Walks a helper toward a point. Returns true once within reach of it, or next to it with no way to get closer.
 func _go(p: Person, at: Vector2, dt: float, reach: float) -> bool:
+	if p.route_layout != ways.layout:
+		p.barred.clear()
 	if p.route_to != at or p.route_layout != ways.layout:
 		p.route = ways.route(p.pos, at)
 		p.route_to = at
 		p.route_layout = ways.layout
-	if p.pos.distance_to(at) <= reach or p.route.is_empty():
+	if p.pos.distance_to(at) <= reach or (p.route.is_empty() and p.pos.distance_to(at) < NEXT_TO):
 		p.face = p.pos.direction_to(at) if p.pos.distance_to(at) > 0.2 else p.face
 		return true
-	p.doing = Doing.WALKING
 	p.work = 0.0
+	if p.route.is_empty():
+		p.doing = Doing.STANDING
+		return false
+	p.doing = Doing.WALKING
 	p.face = p.pos.direction_to(p.route[0])
 	var stride := THEIR_SPEED * _pace(p) * dt
 	ways.tread(p.pos, stride)
@@ -892,6 +1006,11 @@ func _go(p: Person, at: Vector2, dt: float, reach: float) -> bool:
 	if p.pos == p.route[0]:
 		p.route.remove_at(0)
 	return false
+
+
+# Whether there is no way to where they want to go, as far as they have got.
+func _is_stuck(p: Person) -> bool:
+	return p.route.is_empty() and p.doing == Doing.STANDING and p.pos.distance_to(p.route_to) >= NEXT_TO
 
 
 # ---- the one who is lost ----
@@ -945,23 +1064,27 @@ func add(kind: int, tile: Vector2i) -> Thing:
 	thing.kind = kind
 	thing.tile = tile
 	thing.stock = YIELD.get(kind, 0)
-	things[tile] = thing
-	ways.close(tile)
+	for t in thing.tiles():
+		things[t] = thing
+		if kind != Kind.DOOR:
+			ways.close(t)
 	if kind == Kind.FIRE:
 		fires.append(thing)
 	if kind in Evenings.DOES:
 		evenings.spots.append(thing)
+	if kind in [Kind.WALL, Kind.DOOR]:
+		rooms.pieces.append(thing)
+	if kind == Kind.BED:
+		rooms.beds.append(thing)
 	if SOURCE.has(kind):
 		_sources.append(thing)
 	added.emit(thing)
 	return thing
 
 
-func _raise_house(tile: Vector2i) -> House:
-	var house := House.new()
-	house.tile = tile
-	houses.append(house)
-	for wall in house.walls():
-		add(Kind.WALL, wall).blocks = house.blocks(wall)
-	raised.emit(house)
-	return house
+# Doors open for whoever is about to walk through, and fall shut behind them.
+func _swing_doors(dt: float) -> void:
+	for piece in rooms.pieces:
+		if piece.kind == Kind.DOOR:
+			var used := (helpers + [you]).any(func(p: Person) -> bool: return p.doing != Doing.ASLEEP and p.pos.distance_to(piece.centre()) < 0.9)
+			piece.ajar = move_toward(piece.ajar, 1.0 if used else 0.0, dt * 5.0)

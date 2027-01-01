@@ -66,7 +66,7 @@ func choose(world: World, p: Person) -> void:
 	var best: Thing = null
 	var closest := INF
 	for spot in spots:
-		if free_chair(world, spot, p) < 0 or spot.centre().distance_to(world.stores.centre()) > NEAR_HOME:
+		if spot in p.barred or free_chair(world, spot, p) < 0 or spot.centre().distance_to(world.stores.centre()) > NEAR_HOME:
 			continue
 		var away := p.pos.distance_to(spot.centre()) + (0.0 if spot.kind == p.loves else 1000.0)
 		if away < closest:

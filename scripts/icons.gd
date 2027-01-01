@@ -65,10 +65,20 @@ static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 			_shape(on, _points(at, u, [0.28, 0.3, 0.72, 0.3, 0.78, 0.84, 0.22, 0.84]), Look.BLAZE)
 			on.draw_line(at + Vector2(0.24, 0.3) * u, at + Vector2(0.76, 0.3) * u, EDGE, 0.1 * u, true)
 			on.draw_line(at + Vector2(0.18, 0.86) * u, at + Vector2(0.82, 0.86) * u, EDGE, 0.1 * u, true)
-		World.Item.HOUSE:
-			_shape(on, _points(at, u, [0.18, 0.46, 0.82, 0.46, 0.82, 0.9, 0.18, 0.9]), Look.LOG)
-			_shape(on, _points(at, u, [0.06, 0.48, 0.5, 0.1, 0.94, 0.48]), Look.RUG)
-			on.draw_rect(Rect2(at + Vector2(0.42, 0.6) * u, Vector2(0.18, 0.3) * u), EDGE)
+		World.Item.WALL:
+			_shape(on, _points(at, u, [0.06, 0.36, 0.94, 0.36, 0.94, 0.84, 0.06, 0.84]), Look.LOG)
+			for y: float in [0.52, 0.68]:
+				on.draw_line(at + Vector2(0.06, y) * u, at + Vector2(0.94, y) * u, Look.LOG_DARK, 1.0, true)
+			_shape(on, _points(at, u, [0.06, 0.18, 0.94, 0.18, 0.94, 0.36, 0.06, 0.36]), Look.WALL_TOP)
+		World.Item.DOOR:
+			_shape(on, _points(at, u, [0.22, 0.08, 0.78, 0.08, 0.78, 0.92, 0.22, 0.92]), Look.TIMBER)
+			for x: float in [0.41, 0.59]:
+				on.draw_line(at + Vector2(x, 0.08) * u, at + Vector2(x, 0.92) * u, Look.LOG_DARK, 1.0, true)
+			on.draw_circle(at + Vector2(0.69, 0.52) * u, 0.06 * u, Look.BLAZE)
+		World.Item.BED:
+			_shape(on, _points(at, u, [0.2, 0.05, 0.8, 0.05, 0.8, 0.95, 0.2, 0.95]), Look.LOG_DARK)
+			_shape(on, _points(at, u, [0.29, 0.12, 0.71, 0.12, 0.71, 0.36, 0.29, 0.36]), Color.WHITE)
+			_shape(on, _points(at, u, [0.25, 0.42, 0.75, 0.42, 0.75, 0.9, 0.25, 0.9]), Look.RUG)
 		World.Item.GAMES:
 			_shape(on, _points(at, u, [0.1, 0.12, 0.9, 0.12, 0.9, 0.88, 0.1, 0.88]), Look.CREAM)
 			for k in 9:

@@ -4,6 +4,11 @@ extends PanelContainer
 
 signal chosen(item: int)
 
+const KEYS := {  # in the order of World.COSTS, and what stands on them
+	KEY_1: "1", KEY_2: "2", KEY_3: "3", KEY_4: "4", KEY_5: "5", KEY_6: "6",
+	KEY_7: "7", KEY_8: "8", KEY_9: "9", KEY_0: "0", KEY_MINUS: "-", KEY_EQUAL: "=",
+}
+
 
 ## One thing on the list: its key, what it is for and what it takes.
 class Recipe:
@@ -11,16 +16,16 @@ class Recipe:
 
 	signal picked
 
-	const SIZE := Vector2(560, 44)
+	const SIZE := Vector2(460, 44)
 
 	var item: int
 	var _key: String
 	var _world: World
 	var _hovered := false
 
-	func _init(which: int, number: int, world: World) -> void:
+	func _init(which: int, key: String, world: World) -> void:
 		item = which
-		_key = str(number % 10)  # the tenth has the key 0
+		_key = key
 		_world = world
 		custom_minimum_size = SIZE
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -42,7 +47,8 @@ class Recipe:
 		draw_style_box(Look.flat(Look.CREAM if possible else Look.CREAM_DIM, Color.TRANSPARENT, 4), Rect2(10, 11, 22, 22))
 		draw_string(Look.bold(), Vector2(10, 27), _key, HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
 		Icons.item(self, item, Vector2(44, 6), 32.0)
-		draw_string(Look.bold(), Vector2(88, 19), World.ITEM_NAMES[item].capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		var many := " x%d" % World.MAKES[item] if World.MAKES.has(item) else ""
+		draw_string(Look.bold(), Vector2(88, 19), World.ITEM_NAMES[item].capitalize() + many, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 		draw_string(Look.regular(), Vector2(88, 36), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
 		var cost: Dictionary = World.COSTS[item]
 		var x := SIZE.x - cost.size() * 50.0
@@ -62,10 +68,20 @@ func _init(world: World) -> void:
 	title.add_theme_font_override("font", Look.bold())
 	title.add_theme_font_size_override("font_size", 20)
 	lines.add_child(title)
-	for item: int in World.COSTS:
-		var recipe := Recipe.new(item, lines.get_child_count(), world)
-		recipe.picked.connect(func() -> void: chosen.emit(item))
-		lines.add_child(recipe)
+	var columns := GridContainer.new()  # what you work with on the left, and what makes a home on the right
+	columns.columns = 2
+	columns.add_theme_constant_override("h_separation", 8)
+	columns.add_theme_constant_override("v_separation", 5)
+	lines.add_child(columns)
+	var items := World.COSTS.keys()
+	@warning_ignore("integer_division")
+	var half := items.size() / 2
+	for k in items.size():
+		@warning_ignore("integer_division")
+		var which := k / 2 + k % 2 * half
+		var recipe := Recipe.new(items[which], KEYS.values()[which], world)
+		recipe.picked.connect(chosen.emit.bind(items[which]))
+		columns.add_child(recipe)
 	var foot := Label.new()
 	foot.text = "It uses what is in your pack and your stores. Esc or E closes this."
 	foot.add_theme_font_size_override("font_size", 13)

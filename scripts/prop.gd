@@ -1,7 +1,7 @@
 class_name Prop
 extends Sketch
 ## One thing standing in the valley, drawn around the middle of its tile. It is only redrawn when it
-## changes, except for fires, which flicker.
+## changes, except for fires, which flicker, and doors, which swing.
 
 const BERRY_SPOTS: Array[Vector2] = [Vector2(-0.2, -0.26), Vector2(0.16, -0.34), Vector2(0.24, -0.04), Vector2(-0.08, 0.0)]
 const BOULDERS := [
@@ -9,6 +9,9 @@ const BOULDERS := [
 	[Vector2(0.02, 0.28), Vector2(0.1, -0.08), Vector2(0.34, -0.18), Vector2(0.48, 0.08), Vector2(0.38, 0.28)],
 	[Vector2(-0.16, -0.16), Vector2(-0.02, -0.56), Vector2(0.24, -0.5), Vector2(0.32, -0.2), Vector2(0.1, -0.04)],
 ]
+
+const TALL := 0.45  # how high a wall stands
+const HALF := 0.1  # how thick it is, to either side of its middle line
 
 var thing: Thing
 var _vary: float  # 0..1, different for every tile
@@ -20,7 +23,11 @@ func _init(of: Thing) -> void:
 	thing = of
 	position = thing.centre() * T
 	_vary = fposmod(sin(thing.tile.x * 12.9898 + thing.tile.y * 78.233) * 43758.5453, 1.0)
-	set_process(thing.kind == World.Kind.FIRE)
+	set_process(_is_lively())
+
+
+func _is_lively() -> bool:
+	return thing.kind in [World.Kind.FIRE, World.Kind.DOOR]
 
 
 ## Shakes it, as a blow lands.
@@ -34,7 +41,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_jolt = move_toward(_jolt, 0.0, delta * 4.0)
 	rotation = sin(_jolt * 20.0) * 0.07 * _jolt
-	if thing.kind == World.Kind.FIRE:
+	if _is_lively():
 		queue_redraw()
 	elif _jolt == 0.0:
 		set_process(false)
@@ -67,6 +74,10 @@ func _draw() -> void:
 			_draw_bench()
 		World.Kind.FIRE:
 			_draw_fire()
+		World.Kind.WALL:
+			_draw_wall()
+		World.Kind.DOOR:
+			_draw_door()
 		World.Kind.GAMES:
 			_draw_games()
 		World.Kind.DRUM:
@@ -139,6 +150,53 @@ func _draw_bench() -> void:
 	poly(PackedVector2Array([Vector2(-0.38, -0.34), Vector2(-0.28, -0.42), Vector2(-0.12, -0.28), Vector2(-0.2, -0.2)]), Look.STEEL, Look.INK, 0.025)
 	poly(PackedVector2Array([Vector2(0.0, -0.18), Vector2(0.36, -0.38), Vector2(0.42, -0.24), Vector2(0.04, -0.12)]), Look.STEEL, Look.INK, 0.025)
 	box(0.36, -0.4, 0.14, 0.2, Look.BARK, Look.INK, 0.025)
+
+
+# A piece of thin wall, seen from above and a little from the south: its top, and below that the side facing you. It
+# reaches to the edge of its tile wherever the wall goes on.
+func _draw_wall() -> void:
+	var goes_on := func(side: int) -> bool: return thing.joins & (1 << side) != 0
+	var left := -0.5 if goes_on.call(0) else -HALF
+	var right := 0.5 if goes_on.call(1) else HALF
+	var back := -HALF - TALL
+	var front := HALF - TALL
+	box(left, front, right - left, TALL, Look.PLASTER if thing.is_indoors else Look.LOG)
+	if not thing.is_indoors:
+		for k in [1, 2]:
+			line(Vector2(left, front + TALL * k / 3.0), Vector2(right, front + TALL * k / 3.0), Look.LOG_DARK, 0.03)
+	line(Vector2(left, HALF), Vector2(right, HALF), Look.INK)
+	box(left, back, right - left, HALF * 2.0, Look.WALL_TOP)
+	for end: Array in [[goes_on.call(2), back, -0.5 - TALL], [goes_on.call(3), front, 0.5 - TALL]]:
+		if end[0]:
+			box(-HALF, minf(end[1], end[2]), HALF * 2.0, absf(end[2] - end[1]), Look.WALL_TOP)
+			for x: float in [-HALF, HALF]:
+				line(Vector2(x, end[1]), Vector2(x, end[2]), Look.INK)
+			line(Vector2(left, end[1]), Vector2(-HALF, end[1]), Look.INK)
+			line(Vector2(HALF, end[1]), Vector2(right, end[1]), Look.INK)
+		else:
+			line(Vector2(left, end[1]), Vector2(right, end[1]), Look.INK)
+	for end: Array in [[goes_on.call(0), left], [goes_on.call(1), right]]:
+		if not end[0]:
+			line(Vector2(end[1], back), Vector2(end[1], front if goes_on.call(3) else HALF), Look.INK)
+	if thing.lamp:
+		box(-0.035, -0.33, 0.07, 0.1, Look.BARK_DARK)
+		box(-0.09, -0.25, 0.18, 0.22, Look.BLAZE, Look.INK, 0.03)
+		disc(Vector2(0.0, -0.14), 0.045, Color.WHITE)
+
+
+# A door that swings open on its left side, or on its far side in a wall that runs away from you.
+func _draw_door() -> void:
+	var long := lerpf(1.0, 0.14, thing.ajar)
+	if thing.joins & 3 != 0 or thing.joins == 0:
+		box(-0.5, HALF - TALL, long, TALL, Look.TIMBER, Look.INK)
+		for k in [1, 2, 3]:
+			line(Vector2(-0.5 + long * k / 4.0, HALF - TALL), Vector2(-0.5 + long * k / 4.0, HALF), Look.LOG_DARK, 0.025)
+		if thing.ajar < 0.5:
+			disc(Vector2(-0.5 + long * 0.86, HALF - TALL * 0.45), 0.045, Look.BLAZE, Look.INK, 0.02)
+		box(-0.5, -HALF - TALL, long, HALF * 2.0, Look.WALL_TOP.lightened(0.15), Look.INK)
+	else:
+		box(-HALF, -0.5 - TALL, HALF * 2.0, long, Look.WALL_TOP.lightened(0.15), Look.INK)
+		box(-HALF, -0.5 - TALL + long, HALF * 2.0, TALL, Look.TIMBER, Look.INK)
 
 
 # A low table with a checkerboard, a game half played, and a log to sit on at every side.

@@ -80,7 +80,7 @@ func _step_murk(world: World, m: Murk, dt: float) -> void:
 
 
 func _nearest_light(world: World, at: Vector2) -> Vector3:
-	var best := world.lights[0]
+	var best := Vector3.ZERO if world.lights.is_empty() else world.lights[0]
 	for l in world.lights:
 		if _light_gap(at, l) < _light_gap(at, best):
 			best = l

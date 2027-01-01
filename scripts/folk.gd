@@ -11,6 +11,7 @@ var _women := WOMEN.duplicate()
 var _men := MEN.duplicate()
 var _coats := range(1, Look.COATS.size())  # the first one is yours
 var _knacks := World.MATERIALS.duplicate()
+var _habits: Array[bool] = [true, false, false, false]  # one in four sleeps outside
 var _rng: RandomNumberGenerator
 
 
@@ -29,6 +30,7 @@ func meet(at: Vector2) -> Person:
 	p.skin = _rng.randi_range(0, Look.SKIN.size() - 1)
 	p.coat = _take(_coats)
 	p.knack = _take(_knacks)
+	p.sleeps_out = _take(_habits)
 	p.loves = _any(Evenings.KINDS.values())
 	return p
 

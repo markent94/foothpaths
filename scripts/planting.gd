@@ -1,6 +1,9 @@
 class_name Planting
 ## Lays out a new valley: the woods in the east, the meadow around your house, and the road past it.
 
+const HOME := Rect2i(11, 15, 5, 4)  # the walls of your house
+const DOOR := Vector2i(13, 18)
+
 # [kind, centre x, centre y, how many, spread]
 const GROVES := [
 	[World.Kind.TREE, 23, 15, 4, 2.5], [World.Kind.TREE, 9, 8, 9, 5.0], [World.Kind.TREE, 22, 7, 9, 5.0], [World.Kind.TREE, 33, 9, 8, 5.0],
@@ -8,6 +11,16 @@ const GROVES := [
 	[World.Kind.BUSH, 24, 24, 4, 3.0], [World.Kind.BUSH, 33, 20, 4, 3.5], [World.Kind.BUSH, 18, 30, 3, 2.5],
 	[World.Kind.ROCK, 30, 15, 4, 3.0], [World.Kind.ROCK, 36, 27, 4, 3.5], [World.Kind.ROCK, 8, 14, 2, 2.0],
 ]
+
+
+## The room you start with: made of the same pieces that you can make yourself.
+static func home(world: World) -> void:
+	for y in range(HOME.position.y, HOME.end.y):
+		for x in range(HOME.position.x, HOME.end.x):
+			var tile := Vector2i(x, y)
+			if not HOME.grow(-1).has_point(tile):
+				world.add(World.Kind.DOOR if tile == DOOR else World.Kind.WALL, tile)
+	world.add(World.Kind.BED, HOME.position + Vector2i.ONE)
 
 
 ## The woods: a winding way in, a few dead ends, a clearing at the far end, and thickets everywhere else. Returns where
@@ -57,13 +70,13 @@ static func meadow(world: World, rng: RandomNumberGenerator) -> void:
 
 
 ## A faint road runs from the western edge past your door to the edge of the woods.
-static func road(ways: Ways, home: House) -> void:
+static func road(ways: Ways) -> void:
 	var x := 0.0
 	while x < World.GLOOM_TO:
 		ways.tread(Vector2(x, World.ROAD_Y + 0.4 - 0.5 * sin(x * 0.3)), 3.5)
 		x += 0.25
 	for k in 8:
-		ways.tread(Vector2(home.doorstep()) + Vector2(0.5, 0.1 + k * 0.25), 3.5)
+		ways.tread(Vector2(DOOR) + Vector2(0.5, 1.1 + k * 0.25), 3.5)
 
 
 static func _clear_way(open: Dictionary, a: Vector2, b: Vector2, radius: float) -> void:
