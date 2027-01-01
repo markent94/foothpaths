@@ -31,6 +31,7 @@ const H := 40
 const GLOOM_FROM := 42.0  # where the woods start to close in, as an x position
 const GLOOM_TO := 46.0  # from here on it is dark even at noon
 const HOUSE_SIZE := Vector2i(5, 4)  # outer walls included
+const WALL_THICK := 0.18
 const ROAD_Y := 21  # the row along which strangers walk in from the west
 const SUB := 2  # trail cells per tile, each way
 const MIDDLE := Vector2(0.5, 0.5)  # from a tile's corner to its centre
@@ -135,6 +136,7 @@ class Thing:
 	var grow_in := 0.0  # until it is full again
 	var burn := 0.0  # fire: seconds left in the wood that is burning
 	var glow := 0.0  # fire: 0 for embers, 1 for a good blaze
+	var blocks: Array[Rect2] = []  # wall: the parts of its tile that are in the way
 
 	func centre() -> Vector2:
 		return Vector2(tile) + MIDDLE
@@ -153,10 +155,13 @@ class House:
 		return door() + Vector2i(0, 1)
 
 	func bed() -> Vector2:
-		return Vector2(tile) + Vector2(1.5, 2.0)
+		return Vector2(tile) + Vector2(0.66, 1.1)
 
 	func beside_bed() -> Vector2:
-		return Vector2(tile) + Vector2(2.5, 2.3)
+		return Vector2(tile) + Vector2(1.55, 1.5)
+
+	func table() -> Vector2:
+		return Vector2(tile) + Vector2(4.4, 0.62)
 
 	func middle() -> Vector2:
 		return Vector2(tile) + Vector2(HOUSE_SIZE) * 0.5
@@ -168,6 +173,21 @@ class House:
 				var edge := x == 0 or y == 0 or x == HOUSE_SIZE.x - 1 or y == HOUSE_SIZE.y - 1
 				if edge and tile + Vector2i(x, y) != door():
 					found.append(tile + Vector2i(x, y))
+		return found
+
+	## What is in the way on one tile along its edge: thin walls, and the corners taken up by the bed and the table.
+	func blocks(at: Vector2i) -> Array[Rect2]:
+		var size := Vector2(HOUSE_SIZE)
+		var from := Vector2(tile)
+		var found: Array[Rect2] = []
+		for part: Rect2 in [
+			Rect2(from, Vector2(size.x, WALL_THICK)), Rect2(from + Vector2(0.0, size.y - WALL_THICK), Vector2(size.x, WALL_THICK)),
+			Rect2(from, Vector2(WALL_THICK, size.y)), Rect2(from + Vector2(size.x - WALL_THICK, 0.0), Vector2(WALL_THICK, size.y)),
+			Rect2(from, bed() - from + Vector2(0.46, 0.86)), Rect2(table().x - 0.38, from.y, size.x - table().x + from.x + 0.38, table().y - from.y + 0.26),
+		]:
+			var here := part.intersection(Rect2(at, Vector2.ONE))
+			if here.has_area():
+				found.append(here)
 		return found
 
 
@@ -201,6 +221,10 @@ class Person:
 
 	func bed() -> Vector2:
 		return home.bed() if home != null else camp
+
+	## Where they stand before they lie down.
+	func bedside() -> Vector2:
+		return home.beside_bed() if home != null else camp
 
 	func weak() -> bool:
 		return needs[Item.FOOD] == 0.0 or needs[Item.WATER] == 0.0 or rest == 0.0
@@ -778,7 +802,7 @@ func _seat(p: Person) -> Vector2:
 		var at := around.centre() + Vector2.from_angle(p.style * 2.1 + k * TAU / 8.0) * 1.3
 		if not is_solid(Vector2i(at.floor())):
 			return at
-	return p.bed()
+	return p.bedside()
 
 
 func _step_helper(p: Person, dt: float) -> void:
@@ -791,12 +815,13 @@ func _step_helper(p: Person, dt: float) -> void:
 			return
 		if p.carried() > 0:
 			_deliver(p, dt)
-		elif _go(p, p.bed(), dt, 0.1):
+		elif _go(p, p.bedside(), dt, 0.1):
 			p.doing = Doing.ASLEEP
 			p.pos = p.bed()
 		return
 	if p.doing == Doing.ASLEEP:
 		p.doing = Doing.STANDING
+		p.pos = p.bedside()
 	if p.carried() >= p.room or (p.carried() > 0 and phase() == Phase.DUSK):
 		_deliver(p, dt)
 	elif p.tool < 0 or phase() == Phase.DUSK:
@@ -1040,9 +1065,18 @@ func _push(at: Vector2, tile: Vector2i) -> Vector2:
 	if thing != null and GIRTH.has(thing.kind):
 		var gap: float = GIRTH[thing.kind] + BODY - at.distance_to(middle)
 		return middle.direction_to(at) * gap if gap > 0.0 else Vector2.ZERO
-	var edge := at.clamp(Vector2(tile), Vector2(tile) + Vector2.ONE)
+	if thing != null and thing.kind == Kind.WALL:
+		var clear := at
+		for block in thing.blocks:
+			clear += _push_out(clear, block)
+		return clear - at
+	return _push_out(at, Rect2(tile, Vector2.ONE))
+
+
+func _push_out(at: Vector2, block: Rect2) -> Vector2:
+	var edge := at.clamp(block.position, block.end)
 	if edge == at:
-		return middle.direction_to(at) * BODY
+		return block.get_center().direction_to(at) * BODY
 	var overlap := BODY - at.distance_to(edge)
 	return edge.direction_to(at) * overlap if overlap > 0.0 else Vector2.ZERO
 
@@ -1085,7 +1119,7 @@ func _raise_house(tile: Vector2i) -> House:
 	house.tile = tile
 	houses.append(house)
 	for wall in house.walls():
-		_add(Kind.WALL, wall)
+		_add(Kind.WALL, wall).blocks = house.blocks(wall)
 	raised.emit(house)
 	return house
 

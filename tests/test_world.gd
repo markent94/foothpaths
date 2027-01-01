@@ -132,8 +132,14 @@ func _press_on(world: World, p: World.Person) -> void:
 	_check("you can get at %s" % p.name, false)
 
 
+func _go_to_bed(world: World) -> void:
+	_walk(world, world.you.home.beside_bed(), 0.2)
+	world.you.face = world.you.pos.direction_to(world.you.home.bed())
+	world.use()
+
+
 func _sleep(world: World) -> bool:
-	_press_at(world, world.you.home.bed(), 1.2)
+	_go_to_bed(world)
 	var slept := world.you.doing == Doing.ASLEEP
 	_advance_until(world, func() -> bool: return world.you.doing != Doing.ASLEEP, 300.0)
 	return slept
@@ -234,11 +240,27 @@ func _test_chores() -> void:
 
 func _test_walking() -> void:
 	var world := _new(1)
-	var inside := Rect2(12, 16, 3, 2)
+	var home := Rect2(world.you.home.tile, World.HOUSE_SIZE)
+	var inside := home.grow(-World.WALL_THICK)
 	world.you.pos = Vector2(13.5, 20.5)
 	world.heading = Vector2.UP
 	_advance(world, 2.0)
 	_check("you can walk in through your door", inside.has_point(world.you.pos))
+	_check("right up to the far wall", world.you.pos.y < home.position.y + World.WALL_THICK + World.BODY + 0.05)
+	var held := true
+	for start: Vector2 in [home.get_center(), home.position - Vector2(0.5, 0.5), home.end + Vector2(0.5, 0.5), home.position + Vector2(-0.5, 2.0), home.position + Vector2(5.5, 2.0), home.position + Vector2(1.0, -0.5)]:
+		for k in 48:
+			world.time = 0.0
+			world.you.pos = start
+			world.heading = Vector2.from_angle(k * TAU / 48.0)
+			var was_in := inside.has_point(start)
+			for i in 40:
+				world.step(0.05)
+				var is_in := inside.has_point(world.you.pos)
+				if is_in != was_in and absf(world.you.pos.x - home.get_center().x) > 0.5:
+					held = false
+				was_in = is_in
+	_check("but never through a wall, in or out", held)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var clean := true
@@ -265,7 +287,7 @@ func _test_walking() -> void:
 
 func _test_sleep() -> void:
 	var world := _new(1)
-	_press_at(world, world.you.home.bed(), 1.2)
+	_go_to_bed(world)
 	_check("you cannot go to bed fresh in the morning", world.you.doing != Doing.ASLEEP)
 	_skip_to(world, World.DAY_SECONDS + 5.0)
 	_check("you can sleep once it is dusk", _sleep(world))

@@ -46,7 +46,10 @@ func _init(world: World) -> void:
 		add_child(layer)
 	for tile: Vector2i in world.things:
 		_stand(world.things[tile])
+	for house in world.houses:
+		_wall_in(house)
 	world.added.connect(_stand)
+	world.raised.connect(_wall_in)
 	world.struck.connect(_on_struck)
 	world.regrown.connect(func(thing: World.Thing) -> void: _props[thing].queue_redraw())
 
@@ -66,10 +69,15 @@ func _process(delta: float) -> void:
 
 
 func _stand(thing: World.Thing) -> void:
-	if thing.kind == World.Kind.POND:
-		return  # part of the ground
-	_props[thing] = Prop.new(thing, _world)
+	if thing.kind in [World.Kind.POND, World.Kind.WALL]:
+		return  # part of the ground, and of a house
+	_props[thing] = Prop.new(thing)
 	_standing.add_child(_props[thing])
+
+
+func _wall_in(house: World.House) -> void:
+	_standing.add_child(Walls.new(house, false))
+	_standing.add_child(Walls.new(house, true))
 
 
 # Trees just south of you would cover you, so they turn see-through.

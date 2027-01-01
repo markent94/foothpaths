@@ -11,15 +11,13 @@ const BOULDERS := [
 ]
 
 var thing: World.Thing
-var _world: World
 var _vary: float  # 0..1, different for every tile
 var _jolt := 0.0
 var _time := 0.0
 
 
-func _init(of: World.Thing, world: World) -> void:
+func _init(of: World.Thing) -> void:
 	thing = of
-	_world = world
 	position = thing.centre() * T
 	_vary = fposmod(sin(thing.tile.x * 12.9898 + thing.tile.y * 78.233) * 43758.5453, 1.0)
 	set_process(thing.kind == World.Kind.FIRE)
@@ -63,8 +61,6 @@ func _draw() -> void:
 				disc(pebble, 0.07, Look.ROCK, Look.INK, 0.02)
 		World.Kind.THICKET:
 			_draw_pine()
-		World.Kind.WALL:
-			_draw_wall()
 		World.Kind.STORES:
 			_draw_stores()
 		World.Kind.FIRE:
@@ -107,32 +103,6 @@ func _draw_pine() -> void:
 		var foot := -0.12 - tier * tall * 0.26
 		var half := 0.62 - tier * 0.14
 		poly(PackedVector2Array([Vector2(-half, foot), Vector2(lean * (tier + 1) * 0.5, foot - tall * 0.5), Vector2(half, foot)]), Look.PINE.lerp(Look.PINE_DEEP, _vary), Look.PINE_DEEP.darkened(0.3), 0.03)
-
-
-# One tile of a house's wall, seen from above and a little from the south, outlined where the wall ends.
-func _draw_wall() -> void:
-	box(-0.5, -0.9, 1.0, 1.0, Look.WALL_TOP)
-	for y: float in [-0.65, -0.4, -0.15]:
-		line(Vector2(-0.5, y), Vector2(0.5, y), Color(Look.LOG_DARK, 0.8), 0.03)
-	var foot := 0.1
-	if not _is_wall(Vector2i.DOWN):
-		foot = 0.5
-		var indoors := _world.houses.any(func(h: World.House) -> bool: return Rect2i(h.tile, World.HOUSE_SIZE).has_point(thing.tile + Vector2i.DOWN))
-		box(-0.5, 0.1, 1.0, 0.4, Look.PLASTER if indoors else Look.LOG)
-		if not indoors:
-			line(Vector2(-0.5, 0.3), Vector2(0.5, 0.3), Look.LOG_DARK, 0.03)
-		line(Vector2(-0.5, 0.1), Vector2(0.5, 0.1), Look.INK, 0.04)
-		line(Vector2(-0.5, 0.5), Vector2(0.5, 0.5), Look.INK, 0.05)
-	if not _is_wall(Vector2i.UP):
-		line(Vector2(-0.5, -0.9), Vector2(0.5, -0.9), Look.INK, 0.05)
-	for side: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT]:
-		if not _is_wall(side):
-			line(Vector2(side.x * 0.5, -0.9), Vector2(side.x * 0.5, foot), Look.INK, 0.05)
-
-
-func _is_wall(side: Vector2i) -> bool:
-	var beside: World.Thing = _world.things.get(thing.tile + side)
-	return beside != null and beside.kind == World.Kind.WALL
 
 
 func _draw_stores() -> void:

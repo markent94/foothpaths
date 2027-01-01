@@ -27,14 +27,14 @@ func _draw() -> void:
 func _draw_room(house: World.House) -> void:
 	var from := Vector2(house.tile)
 	var size := Vector2(World.HOUSE_SIZE)
-	box(from.x + 0.3, from.y + 0.3, size.x - 0.6, size.y - 0.3, Look.FLOOR)
+	box(from.x + 0.05, from.y + 0.05, size.x - 0.1, size.y - 0.05, Look.FLOOR)
 	for k in range(1, 9):
-		line(from + Vector2(0.5, k * 0.45), from + Vector2(size.x - 0.5, k * 0.45), Color(Look.LOG_DARK, 0.3), 0.03)
-	box(from.x + 2.15, from.y + 1.65, 1.5, 0.95, Look.RUG, Look.INK, 0.03)
-	box(from.x + 2.27, from.y + 1.77, 1.26, 0.71, Color.TRANSPARENT, Look.CREAM, 0.03)
+		line(from + Vector2(0.1, k * 0.45), from + Vector2(size.x - 0.1, k * 0.45), Color(Look.LOG_DARK, 0.3), 0.03)
+	box(from.x + 1.6, from.y + 1.35, 1.9, 1.2, Look.RUG, Look.INK, 0.03)
+	box(from.x + 1.73, from.y + 1.48, 1.64, 0.94, Color.TRANSPARENT, Look.CREAM, 0.03)
 
 	# a table with a candle that burns in the dark
-	var table := from + Vector2(3.5, 1.3)
+	var table := house.table()
 	box(table.x - 0.38, table.y - 0.3, 0.76, 0.56, Look.LOG, Look.INK)
 	disc(table + Vector2(0.0, -0.06), 0.13, Look.CREAM, Look.INK, 0.03)
 	disc(table + Vector2(0.0, -0.06), 0.07, Look.CREAM_DIM if _world.phase() == World.Phase.DAY else Look.FLAME)
