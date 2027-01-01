@@ -24,9 +24,9 @@ func _draw() -> void:
 			_draw_bed(p.camp + Vector2(0.0, 0.1), p, false)
 
 
-func _draw_room(house: World.House) -> void:
+func _draw_room(house: House) -> void:
 	var from := Vector2(house.tile)
-	var size := Vector2(World.HOUSE_SIZE)
+	var size := Vector2(House.SIZE)
 	box(from.x + 0.05, from.y + 0.05, size.x - 0.1, size.y - 0.05, Look.FLOOR)
 	for k in range(1, 9):
 		line(from + Vector2(0.1, k * 0.45), from + Vector2(size.x - 0.1, k * 0.45), Color(Look.LOG_DARK, 0.3), 0.03)
@@ -45,7 +45,7 @@ func _draw_room(house: World.House) -> void:
 
 
 # A bed, or a bedroll on the ground, its blanket in the sleeper's colour and folded back while it is empty.
-func _draw_bed(at: Vector2, sleeper: World.Person, framed: bool) -> void:
+func _draw_bed(at: Vector2, sleeper: Person, framed: bool) -> void:
 	var asleep := sleeper != null and sleeper.doing == World.Doing.ASLEEP
 	var half := 0.4 if framed else 0.33
 	if framed:

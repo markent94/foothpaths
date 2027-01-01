@@ -46,7 +46,7 @@ const FIRELIGHT := Color(1.0, 0.56, 0.2, 0.2)
 const MURK := Color("06070f")
 const MURK_EYE := Color("eaf5a6")
 
-## Indexed by World.Person.style.
+## Indexed by Person.style.
 const COATS: Array[Color] = [Color("f0b93a"), Color("d9573c"), Color("3f8fd0")]
 const HAIR: Array[Color] = [Color("5b3a22"), Color("c9682c"), Color("2b2633")]
 ## Indexed by World.Item.

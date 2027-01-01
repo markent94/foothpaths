@@ -17,9 +17,9 @@ var _world: World
 var _standing := Node2D.new()
 var _night := ColorRect.new()
 var _camera := Camera2D.new()
-var _props := {}  # World.Thing -> Prop
+var _props := {}  # Thing -> Prop
 var _veiled: Array[Prop] = []
-var _figures := {}  # World.Person -> Figure
+var _figures := {}  # Person -> Figure
 var _time := 0.0
 
 
@@ -52,7 +52,7 @@ func _init(world: World) -> void:
 	world.added.connect(_stand)
 	world.raised.connect(_wall_in)
 	world.struck.connect(_on_struck)
-	world.regrown.connect(func(thing: World.Thing) -> void: _props[thing].queue_redraw())
+	world.regrown.connect(func(thing: Thing) -> void: _props[thing].queue_redraw())
 
 
 func _process(delta: float) -> void:
@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 	var people := _world.helpers + [_world.you]
 	if _world.lost != null:
 		people.append(_world.lost)
-	for p: World.Person in people:
+	for p: Person in people:
 		if not _figures.has(p):
 			_figures[p] = Figure.new(p, _world)
 			_standing.add_child(_figures[p])
@@ -69,14 +69,14 @@ func _process(delta: float) -> void:
 	_fall_dark()
 
 
-func _stand(thing: World.Thing) -> void:
+func _stand(thing: Thing) -> void:
 	if thing.kind in [World.Kind.POND, World.Kind.WALL]:
 		return  # part of the ground, and of a house
 	_props[thing] = Prop.new(thing)
 	_standing.add_child(_props[thing])
 
 
-func _wall_in(house: World.House) -> void:
+func _wall_in(house: House) -> void:
 	_standing.add_child(Walls.new(house, false))
 	_standing.add_child(Walls.new(house, true))
 
@@ -89,7 +89,7 @@ func _veil_what_hides_you() -> void:
 	var here := Vector2i(_world.you.pos.floor())
 	for y in range(here.y, here.y + 3):
 		for x in range(here.x - 1, here.x + 2):
-			var thing: World.Thing = _world.things.get(Vector2i(x, y))
+			var thing: Thing = _world.things.get(Vector2i(x, y))
 			if thing == null or not thing.kind in [World.Kind.TREE, World.Kind.THICKET]:
 				continue
 			var apart := thing.centre() - _world.you.pos
@@ -98,7 +98,7 @@ func _veil_what_hides_you() -> void:
 				_veiled.append(_props[thing])
 
 
-func _on_struck(thing: World.Thing) -> void:
+func _on_struck(thing: Thing) -> void:
 	if _props.has(thing):
 		_props[thing].jolt()
 	var chips := CPUParticles2D.new()

@@ -4,13 +4,13 @@ extends Sketch
 ## of its own, so that it stands before whoever is inside and the other three stand behind them.
 
 const TALL := 0.45
-const SIZE := Vector2(World.HOUSE_SIZE)
-const THICK := World.WALL_THICK
+const SIZE := Vector2(House.SIZE)
+const THICK := House.WALL_THICK
 
 var _is_front: bool
 
 
-func _init(house: World.House, is_front: bool) -> void:
+func _init(house: House, is_front: bool) -> void:
 	_is_front = is_front
 	position = (Vector2(house.tile) + Vector2(0.0, SIZE.y if is_front else THICK)) * T
 

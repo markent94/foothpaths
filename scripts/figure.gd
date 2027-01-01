@@ -4,12 +4,12 @@ extends Sketch
 
 const ICON := 11.0  # pixels, for what helpers carry
 
-var _who: World.Person
+var _who: Person
 var _world: World
 var _time := 0.0
 
 
-func _init(who: World.Person, world: World) -> void:
+func _init(who: Person, world: World) -> void:
 	_who = who
 	_world = world
 
@@ -89,7 +89,7 @@ func _draw_head(at: Vector2, side: float, from_behind: bool) -> void:
 
 
 func _draw_pack(hip: Vector2, side: float, from_behind: bool) -> void:
-	var full := 0.16 + 0.14 * (1.0 - float(_who.pack.slots.count(World.Pack.EMPTY)) / World.SLOTS)
+	var full := 0.16 + 0.14 * (1.0 - float(_who.pack.slots.count(Pack.EMPTY)) / World.SLOTS)
 	if from_behind:
 		box(hip.x - full * 0.65, hip.y - 0.1 - full, full * 1.3, full + 0.08, Look.LOG, Look.INK, 0.03)
 	elif side != 0.0:
@@ -115,7 +115,7 @@ func _draw_tool(hip: Vector2, side: float) -> void:
 func _draw_load(at: Vector2) -> void:
 	var load: Array[int] = []
 	for slot in _who.pack.slots:
-		if slot != World.Pack.EMPTY:
+		if slot != Pack.EMPTY:
 			load.append(slot.x)
 	for k in load.size():
 		Icons.item(self, load[k], at * T + Vector2((k - load.size() * 0.5) * ICON, -ICON), ICON)

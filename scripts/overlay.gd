@@ -9,7 +9,7 @@ const PAD := Vector2(10, 6)
 
 var _world: World
 var _time := 0.0
-var _speech := {}  # World.Person -> [line, seconds left]
+var _speech := {}  # Person -> [line, seconds left]
 var _gains: Array[Array] = []  # [at, item, age]
 var _speech_box := Look.flat(Look.CREAM, Look.INK, 10)
 var _prompt_box := Look.flat(Color(Look.SIGN_DEEP, 0.92), Color.TRANSPARENT, 8)
@@ -18,13 +18,13 @@ var _key_box := Look.flat(Look.CREAM, Color.TRANSPARENT, 4)
 
 func _init(world: World) -> void:
 	_world = world
-	world.said.connect(func(who: World.Person, text: String) -> void: _speech[who] = [text, SPEECH_SECONDS])
+	world.said.connect(func(who: Person, text: String) -> void: _speech[who] = [text, SPEECH_SECONDS])
 	world.gained.connect(func(at: Vector2, item: int) -> void: _gains.append([at, item, 0.0]))
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	for who: World.Person in _speech.keys():
+	for who: Person in _speech.keys():
 		_speech[who][1] -= delta
 		if _speech[who][1] <= 0.0:
 			_speech.erase(who)
@@ -35,7 +35,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	for m in _world.murks:
+	for m in _world.murks.all:
 		_draw_murk(m)
 	for p in _world.helpers:
 		if p.doing == World.Doing.ASLEEP:
@@ -53,7 +53,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if _world.placing() >= 0:
 		_draw_site()
-	for who: World.Person in _speech:
+	for who: Person in _speech:
 		_draw_speech(who, _speech[who][0])
 	if _world.can_set_down():
 		_draw_key("E", "Set it down here", true, _world.you.face.y > 0.5)
@@ -64,7 +64,7 @@ func _draw() -> void:
 
 
 # A shape a little darker than the night around it, its eyes on you.
-func _draw_murk(m: World.Murk) -> void:
+func _draw_murk(m: Murks.Murk) -> void:
 	var at := m.pos + Vector2(sin(_time * 1.3 + m.id) * 0.06, sin(_time * 1.9 + m.id * 2.0) * 0.05)
 	var body := Color(Look.MURK, 0.8 * m.presence)
 	disc(at + Vector2(0.0, -0.3), 0.42, body)
@@ -78,7 +78,7 @@ func _draw_murk(m: World.Murk) -> void:
 		disc(at + Vector2(side, -0.58) + look, 0.065, Color(Look.MURK_EYE, m.presence))
 
 
-func _draw_snore(p: World.Person) -> void:
+func _draw_snore(p: Person) -> void:
 	for k in 2:
 		var rise := fposmod(_time * 0.35 + k * 0.5 + p.style * 0.23, 1.0)
 		var at := p.bed() + Vector2(0.2 + rise * 0.3, -0.7 - rise * 0.7)
@@ -108,13 +108,13 @@ func _draw_prompt() -> void:
 	var what: Variant = _world.target()
 	if _world.you.doing == World.Doing.WORKING:
 		return
-	var at: Vector2 = what.bed() if what is World.House else what.pos if what is World.Person else what.centre()
+	var at: Vector2 = what.bed() if what is House else what.pos if what is Person else what.centre()
 	draw_set_transform(at * T, 0.0, Vector2(1.0, 0.5))
 	draw_arc(Vector2.ZERO, 0.62 * T, 0.0, TAU, 32, Color(Look.CREAM, 0.9), 3.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var does := _world.prompt(what)
 	var lower := at.y - _world.you.pos.y
-	if what is World.Person:  # below both of you, clear of what they say
+	if what is Person:  # below both of you, clear of what they say
 		_draw_key("E", does[0], does[1], false, maxf(0.0, lower))
 	else:
 		_draw_key("Hold E" if _world.is_held(what) else "E", does[0], does[1], lower > 0.3)
@@ -135,7 +135,7 @@ func _draw_key(key: String, text: String, possible: bool, overhead: bool, lower 
 
 
 # A speech bubble over whoever talks. If they are out of sight it sits at the edge of the view, on their side.
-func _draw_speech(who: World.Person, text: String) -> void:
+func _draw_speech(who: Person, text: String) -> void:
 	var font := Look.regular()
 	var size := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, SPEECH_WIDTH, 15) + PAD * 2.0
 	var mouth := who.pos * T + Vector2(0.0, -1.3 * T)

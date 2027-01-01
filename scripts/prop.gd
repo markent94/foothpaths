@@ -10,13 +10,13 @@ const BOULDERS := [
 	[Vector2(-0.16, -0.16), Vector2(-0.02, -0.56), Vector2(0.24, -0.5), Vector2(0.32, -0.2), Vector2(0.1, -0.04)],
 ]
 
-var thing: World.Thing
+var thing: Thing
 var _vary: float  # 0..1, different for every tile
 var _jolt := 0.0
 var _time := 0.0
 
 
-func _init(of: World.Thing) -> void:
+func _init(of: Thing) -> void:
 	thing = of
 	position = thing.centre() * T
 	_vary = fposmod(sin(thing.tile.x * 12.9898 + thing.tile.y * 78.233) * 43758.5453, 1.0)

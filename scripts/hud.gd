@@ -32,7 +32,7 @@ class Slot:
 		var inside := _world.you.pack.slots[_index]
 		draw_style_box(Look.flat(Color(Look.SIGN_RAISED if held else Look.SIGN, 0.96), Look.BLAZE if held else Look.SIGN_DEEP, 8), Rect2(Vector2.ZERO, SIZE))
 		draw_string(Look.bold(), Vector2(7, 17), str(_index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM if held else Look.CREAM_DIM)
-		if inside == World.Pack.EMPTY:
+		if inside == Pack.EMPTY:
 			return
 		Icons.item(self, inside.x, Vector2(15, 14), 34.0)
 		if inside.x in World.MATERIALS:

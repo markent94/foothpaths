@@ -20,11 +20,11 @@ func _process(delta: float) -> void:
 		return
 	_refresh_in = REFRESH_SECONDS
 	var cells := PackedByteArray()
-	cells.resize(_world.trails.size() * 2)
-	for i in _world.trails.size():
+	cells.resize(_world.ways.trails.size() * 2)
+	for i in _world.ways.trails.size():
 		cells[i * 2] = 255
-		cells[i * 2 + 1] = int(minf(1.0, _world.trails[i] * 1.3) * 235.0)
-	var image := Image.create_from_data(World.W * World.SUB, World.H * World.SUB, false, Image.FORMAT_LA8, cells)
+		cells[i * 2 + 1] = int(minf(1.0, _world.ways.trails[i] * 1.3) * 235.0)
+	var image := Image.create_from_data(World.W * Ways.SUB, World.H * Ways.SUB, false, Image.FORMAT_LA8, cells)
 	if _texture == null:
 		_texture = ImageTexture.create_from_image(image)
 		queue_redraw()

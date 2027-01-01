@@ -1,0 +1,89 @@
+class_name Planting
+## Lays out a new valley: the woods in the east, the meadow around your house, and the road past it.
+
+# [kind, centre x, centre y, how many, spread]
+const GROVES := [
+	[World.Kind.TREE, 23, 15, 4, 2.5], [World.Kind.TREE, 9, 8, 9, 5.0], [World.Kind.TREE, 22, 7, 9, 5.0], [World.Kind.TREE, 33, 9, 8, 5.0],
+	[World.Kind.TREE, 30, 31, 9, 5.0], [World.Kind.TREE, 18, 34, 6, 4.0],
+	[World.Kind.BUSH, 24, 24, 4, 3.0], [World.Kind.BUSH, 33, 20, 4, 3.5], [World.Kind.BUSH, 18, 30, 3, 2.5],
+	[World.Kind.ROCK, 30, 15, 4, 3.0], [World.Kind.ROCK, 36, 27, 4, 3.5], [World.Kind.ROCK, 8, 14, 2, 2.0],
+]
+
+
+## The woods: a winding way in, a few dead ends, a clearing at the far end, and thickets everywhere else. Returns where
+## the lost one waits, in that clearing.
+static func woods(world: World, rng: RandomNumberGenerator) -> Vector2:
+	var open := {}
+	var turns: Array[Vector2] = [Vector2(World.GLOOM_FROM - 2.0, 20.0), Vector2(45.5, 20.0)]
+	var north := rng.randf() < 0.5
+	for x: float in [49.0, 54.0, 59.0]:
+		turns.append(Vector2(x, rng.randf_range(6.0, 12.0) if north else rng.randf_range(28.0, 34.0)))
+		north = not north
+	var hideout := Vector2(65.5, floorf(rng.randf_range(14.0, 27.0)) + 0.5)
+	turns.append(hideout)
+	for i in turns.size() - 1:
+		_clear_way(open, turns[i], turns[i + 1], 1.3)
+	for i in range(2, 5):
+		var middle := turns[i].lerp(turns[i + 1], 0.45)
+		_clear_way(open, middle, middle + Vector2(rng.randf_range(-5.0, 5.0), rng.randf_range(-5.0, 5.0)), 1.1)
+	_clear_way(open, hideout, hideout, 2.6)
+	for y in World.H:
+		for x in World.W:
+			var tile := Vector2i(x, y)
+			var rim := x < 2 or y < 2 or x > World.W - 3 or y > World.H - 3
+			if rim and not (x < 2 and absi(y - World.ROAD_Y) < 2):
+				world.add(World.Kind.THICKET, tile)
+			elif x > World.GLOOM_FROM and not open.has(tile) and rng.randf() < 0.3 + 0.2 * (x - World.GLOOM_FROM):
+				world.add(World.Kind.THICKET, tile)
+	return hideout
+
+
+## The pond, and the trees, bushes and rocks around your house.
+static func meadow(world: World, rng: RandomNumberGenerator) -> void:
+	var pond := Vector2(8.0, 28.0) + Vector2(rng.randf_range(-1.0, 2.0), rng.randf_range(-1.0, 1.0))
+	for y in range(23, 34):
+		for x in range(3, 16):
+			if ((Vector2(x, y) + World.MIDDLE - pond) / Vector2(3.9, 2.6)).length() < 1.0:
+				world.add(World.Kind.POND, Vector2i(x, y))
+	for grove: Array in GROVES:
+		var planted := 0
+		for tries in 200:
+			if planted == grove[3]:
+				break
+			var at: Vector2 = Vector2(grove[1], grove[2]) + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * grove[4]
+			if _has_room(world, Vector2i(at.round())):
+				world.add(grove[0], Vector2i(at.round()))
+				planted += 1
+
+
+## A faint road runs from the western edge past your door to the edge of the woods.
+static func road(ways: Ways, home: House) -> void:
+	var x := 0.0
+	while x < World.GLOOM_TO:
+		ways.tread(Vector2(x, World.ROAD_Y + 0.4 - 0.5 * sin(x * 0.3)), 3.5)
+		x += 0.25
+	for k in 8:
+		ways.tread(Vector2(home.doorstep()) + Vector2(0.5, 0.1 + k * 0.25), 3.5)
+
+
+static func _clear_way(open: Dictionary, a: Vector2, b: Vector2, radius: float) -> void:
+	var pieces := maxi(1, ceili(a.distance_to(b) * 2.0))
+	for k in pieces + 1:
+		var at := a.lerp(b, float(k) / pieces)
+		for y in range(floori(at.y - radius), ceili(at.y + radius) + 1):
+			for x in range(floori(at.x - radius), ceili(at.x + radius) + 1):
+				if (Vector2(x, y) + World.MIDDLE).distance_to(at) <= radius:
+					open[Vector2i(x, y)] = true
+
+
+# Whether something can grow on a tile: with a free tile all around it, and not in the yard or on the road.
+static func _has_room(world: World, tile: Vector2i) -> bool:
+	if tile.x < 3 or tile.y < 3 or tile.x > World.GLOOM_FROM - 2 or tile.y > World.H - 4:
+		return false
+	if Rect2i(9, 13, 13, 11).has_point(tile) or (tile.y in range(World.ROAD_Y - 1, World.ROAD_Y + 2) and tile.x < 20):
+		return false
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			if world.things.has(tile + Vector2i(x, y)):
+				return false
+	return true

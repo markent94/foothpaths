@@ -41,14 +41,14 @@ static func next(world: World) -> PackedStringArray:
 		if world.why_not(World.Item.FIRE) != "":
 			return ["Build a fire before dark", "You have %d of the 5 wood it takes. Murks come out at night, and they keep away from fire." % world.have(World.Item.WOOD)]
 		return ["Make a campfire", "Press E at the workbench beside your door, and pick the campfire."]
-	if dark and world.fires.all(func(f: World.Thing) -> bool: return f.stock == 0 and f.burn == 0.0):
+	if dark and world.fires.all(func(f: Thing) -> bool: return f.stock == 0 and f.burn == 0.0):
 		return ["The fire is down to embers", "Put some wood on it. Nobody finds their way here without a light."]
 	if world.phase() == World.Phase.NIGHT:
 		return ["Time for bed", "Stand by the bed in your house and press E. The night is over quickly when you sleep."]
 	for p in world.helpers:
 		if p.chore < 0:
 			return _equip(world, p)
-	if not _has_hands(world, World.Item.WOOD) and world.fires.all(func(f: World.Thing) -> bool: return f.stock < 5):
+	if not _has_hands(world, World.Item.WOOD) and world.fires.all(func(f: Thing) -> bool: return f.stock < 5):
 		return ["Feed the fire", "It burns about 5 wood in a night. Stand by it and hold E to put some on."]
 	for need: Array in [[World.Item.FOOD, "Gather food", "Berries grow on bushes."], [World.Item.WATER, "Fetch water", "The pond is south-west of your house."]]:
 		if not _has_hands(world, need[0]) and world.have(need[0]) < 3:
@@ -68,7 +68,7 @@ static func next(world: World) -> PackedStringArray:
 
 
 # How to get someone to work who has no chore yet.
-static func _equip(world: World, p: World.Person) -> PackedStringArray:
+static func _equip(world: World, p: Person) -> PackedStringArray:
 	if not p.met:
 		return ["You have company", "Walk up to %s and press E to talk." % p.name]
 	if world.chore_to_give(p) >= 0:
@@ -91,4 +91,4 @@ static func _take_in_hand(world: World, item: int) -> String:
 
 # Whether one of your people looks after an item, so that you no longer have to.
 static func _has_hands(world: World, item: int) -> bool:
-	return world.helpers.any(func(p: World.Person) -> bool: return p.chore == item)
+	return world.helpers.any(func(p: Person) -> bool: return p.chore == item)
