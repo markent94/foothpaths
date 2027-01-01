@@ -7,8 +7,6 @@ const SPEECH_WIDTH := 220.0
 const RISE_SECONDS := 1.1
 const PAD := Vector2(10, 6)
 
-var placing := -1  # the World.Make being placed, or -1
-
 var _world: World
 var _time := 0.0
 var _speech := {}  # World.Person -> [line, seconds left]
@@ -42,7 +40,7 @@ func _draw() -> void:
 	for p in _world.helpers:
 		if p.doing == World.Doing.ASLEEP:
 			_draw_snore(p)
-		elif p.tool < 0 and p.met and _world.phase() == World.Phase.DAY and not _speech.has(p):
+		elif p.chore < 0 and p.met and _world.phase() == World.Phase.DAY and not _speech.has(p):
 			_draw_badge(p.pos + Vector2(0.0, -1.5 + sin(_time * 4.0) * 0.04))
 	if _world.you.doing == World.Doing.ASLEEP:
 		_draw_snore(_world.you)
@@ -53,12 +51,16 @@ func _draw() -> void:
 		draw_string(Look.bold(), Vector2(-12.0, 16.0), "+1", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Look.CREAM)
 		Icons.item(self, gain[1], Vector2(10.0, 0.0), 22.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if placing >= 0:
+	if _world.placing() >= 0:
 		_draw_site()
-	else:
-		_draw_prompt()
 	for who: World.Person in _speech:
 		_draw_speech(who, _speech[who][0])
+	if _world.can_set_down():
+		_draw_key("E", "Set it down here", true, _world.you.face.y > 0.5)
+	elif _world.target() != null:
+		_draw_prompt()
+	elif _world.placing() >= 0:
+		_draw_key("E", "There is no room here", false, _world.you.face.y > 0.5)
 
 
 # A shape a little darker than the night around it, its eyes on you.
@@ -89,37 +91,41 @@ func _draw_badge(at: Vector2) -> void:
 	draw_string(Look.bold(), at * T + Vector2(-20.0, 6.0), "!", HORIZONTAL_ALIGNMENT_CENTER, 40.0, 16, Look.INK)
 
 
+# Where the building in your hand would go.
 func _draw_site() -> void:
-	var tile := _world.site(placing)
-	var fits := _world.fits(placing, tile)
-	for t in _world.footprint(placing, tile):
-		box(t.x + 0.04, t.y + 0.04, 0.92, 0.92, Color(Color.WHITE if fits else Look.WARNING, 0.4))
-	if placing == World.Make.FIRE:
-		Icons.make(self, placing, Vector2(tile) * T, T)
+	var building := _world.placing()
+	var tile := _world.site(building)
+	for t in _world.footprint(building, tile):
+		box(t.x + 0.04, t.y + 0.04, 0.92, 0.92, Color(Color.WHITE if _world.can_set_down() else Look.WARNING, 0.4))
+	if building == World.Item.FIRE:
+		Icons.item(self, building, Vector2(tile) * T, T)
 		draw_arc((Vector2(tile) + World.MIDDLE) * T, World.FIRE_LIGHT * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
 	else:
-		Icons.make(self, placing, (Vector2(tile) + Vector2(1.0, 0.5)) * T, 3.0 * T)
-	_draw_key("E", "Build it here" if fits else "There is no room here", fits, _world.you.face.y > 0.5)
+		Icons.item(self, building, (Vector2(tile) + Vector2(1.0, 0.5)) * T, 3.0 * T)
 
 
 func _draw_prompt() -> void:
 	var what: Variant = _world.target()
-	if what == null or _world.you.doing == World.Doing.WORKING:
+	if _world.you.doing == World.Doing.WORKING:
 		return
 	var at: Vector2 = what.bed() if what is World.House else what.pos if what is World.Person else what.centre()
 	draw_set_transform(at * T, 0.0, Vector2(1.0, 0.5))
 	draw_arc(Vector2.ZERO, 0.62 * T, 0.0, TAU, 32, Color(Look.CREAM, 0.9), 3.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var does := _world.prompt(what)
-	_draw_key("Hold E" if _world.is_held(what) else "E", does[0], does[1], at.y > _world.you.pos.y + 0.3)
+	var lower := at.y - _world.you.pos.y
+	if what is World.Person:  # below both of you, clear of what they say
+		_draw_key("E", does[0], does[1], false, maxf(0.0, lower))
+	else:
+		_draw_key("Hold E" if _world.is_held(what) else "E", does[0], does[1], lower > 0.3)
 
 
-# A key and what it does: below your feet, or over your head while there is something to see below.
-func _draw_key(key: String, text: String, possible: bool, overhead: bool) -> void:
+# A key and what it does: some tiles below your feet, or over your head while there is something to see below.
+func _draw_key(key: String, text: String, possible: bool, overhead: bool, lower := 0.0) -> void:
 	var font := Look.bold()
 	var key_size := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15) + Vector2(12, 2) if possible else Vector2(-8, 20)
 	var size := Vector2(key_size.x + 8.0 + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x, key_size.y) + PAD * 2.0
-	var at := _world.you.pos * T + Vector2(-size.x * 0.5, -1.35 * T - size.y if overhead else 0.45 * T)
+	var at := _world.you.pos * T + Vector2(-size.x * 0.5, -1.35 * T - size.y if overhead else (0.45 + lower) * T)
 	draw_style_box(_prompt_box, Rect2(at, size))
 	at += PAD
 	if possible:

@@ -1,12 +1,19 @@
 class_name Icons
 extends Object
-## Small pictograms of items, tools and buildings, drawn onto any canvas. Each fills a square that is
+## Small pictograms of everything you can carry, drawn onto any canvas. Each fills a square that is
 ## `u` pixels wide with its top-left corner at `at`.
 
 const EDGE := Color("1d140e")
 
 
 static func item(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
+	if which in World.MATERIALS:
+		_material(on, which, at, u)
+	else:
+		_made(on, which, at, u)
+
+
+static func _material(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 	var fill := Look.ITEM_COLORS[which]
 	match which:
 		World.Item.WATER:
@@ -31,42 +38,34 @@ static func item(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 				on.draw_arc(at + berry * u, 0.2 * u, 0.0, TAU, 20, EDGE, 1.0, true)
 
 
-## The tool for gathering an item.
-static func tool(on: CanvasItem, for_item: int, at: Vector2, u: float) -> void:
-	match for_item:
-		World.Item.WOOD:
+static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
+	match which:
+		World.Item.AXE:
 			_handle(on, at, u)
 			_shape(on, _points(at, u, [0.52, 0.16, 0.72, 0.08, 0.94, 0.36, 0.78, 0.56, 0.66, 0.34]), Look.STEEL)
-		World.Item.STONE:
+		World.Item.PICK:
 			_handle(on, at, u)
 			_shape(on, _points(at, u, [0.3, 0.16, 0.6, 0.12, 0.84, 0.3, 0.92, 0.66, 0.72, 0.4, 0.54, 0.26]), Look.STEEL)
-		World.Item.FOOD:
+		World.Item.BASKET:
 			on.draw_arc(at + Vector2(0.5, 0.5) * u, 0.32 * u, PI, TAU, 16, Look.BARK, 0.08 * u, true)
 			_shape(on, _points(at, u, [0.1, 0.48, 0.9, 0.48, 0.78, 0.88, 0.22, 0.88]), Look.TIMBER)
 			for y: float in [0.6, 0.74]:
 				on.draw_line(at + Vector2(0.18, y) * u, at + Vector2(0.82, y) * u, Look.LOG_DARK, 1.0, true)
-		World.Item.WATER:
+		World.Item.BUCKET:
 			on.draw_arc(at + Vector2(0.5, 0.4) * u, 0.3 * u, PI, TAU, 16, Look.STEEL, 0.05 * u, true)
 			_shape(on, _points(at, u, [0.16, 0.38, 0.84, 0.38, 0.74, 0.9, 0.26, 0.9]), Look.LOG)
 			on.draw_line(at + Vector2(0.2, 0.56) * u, at + Vector2(0.8, 0.56) * u, Look.STEEL, 0.07 * u, true)
-
-
-static func make(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
-	if World.MAKE_TOOL.has(which):
-		tool(on, World.MAKE_TOOL[which], at, u)
-		return
-	match which:
-		World.Make.FIRE:
+		World.Item.FIRE:
 			on.draw_line(at + Vector2(0.16, 0.86) * u, at + Vector2(0.84, 0.72) * u, Look.BARK, 0.12 * u, true)
 			on.draw_line(at + Vector2(0.84, 0.86) * u, at + Vector2(0.16, 0.72) * u, Look.LOG, 0.12 * u, true)
 			on.draw_colored_polygon(_points(at, u, [0.24, 0.72, 0.3, 0.42, 0.42, 0.5, 0.52, 0.08, 0.7, 0.44, 0.78, 0.72]), Look.FLAME)
 			on.draw_colored_polygon(_points(at, u, [0.38, 0.72, 0.5, 0.38, 0.64, 0.72]), Look.BLAZE)
-		World.Make.LANTERN:
+		World.Item.LANTERN:
 			on.draw_arc(at + Vector2(0.5, 0.26) * u, 0.16 * u, PI, TAU, 12, Look.STEEL, 0.06 * u, true)
 			_shape(on, _points(at, u, [0.28, 0.3, 0.72, 0.3, 0.78, 0.84, 0.22, 0.84]), Look.BLAZE)
 			on.draw_line(at + Vector2(0.24, 0.3) * u, at + Vector2(0.76, 0.3) * u, EDGE, 0.1 * u, true)
 			on.draw_line(at + Vector2(0.18, 0.86) * u, at + Vector2(0.82, 0.86) * u, EDGE, 0.1 * u, true)
-		World.Make.HOUSE:
+		World.Item.HOUSE:
 			_shape(on, _points(at, u, [0.18, 0.46, 0.82, 0.46, 0.82, 0.9, 0.18, 0.9]), Look.LOG)
 			_shape(on, _points(at, u, [0.06, 0.48, 0.5, 0.1, 0.94, 0.48]), Look.RUG)
 			on.draw_rect(Rect2(at + Vector2(0.42, 0.6) * u, Vector2(0.18, 0.3) * u), EDGE)

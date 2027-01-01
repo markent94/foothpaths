@@ -6,7 +6,6 @@ extends SceneTree
 const DT := 1.0 / 30.0
 const Item := World.Item
 const Kind := World.Kind
-const Make := World.Make
 const Doing := World.Doing
 
 var _failed := 0
@@ -16,9 +15,10 @@ var _news := PackedStringArray()
 
 func _initialize() -> void:
 	var parts := {
-		"layout": _test_layout, "chores": _test_chores, "walking": _test_walking, "sleep": _test_sleep,
+		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "walking": _test_walking, "sleep": _test_sleep,
 		"stranger": _test_stranger, "helpers": _test_helpers, "building": _test_building,
-		"dark": _test_dark, "rescue": _test_rescue, "month": _test_month,
+		"dark": _test_dark, "rescue": _test_rescue,
+		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
 	var wanted := OS.get_cmdline_user_args()
 	for part: String in parts:
@@ -97,16 +97,16 @@ func _nearest(world: World, kind: int) -> World.Thing:
 func _gather(world: World, kind: int, count: int) -> bool:
 	var item: int = World.SOURCE[kind]
 	for tries in 12:
-		if world.you.pack[item] >= count:
+		if world.you.pack.count(item) >= count:
 			return true
 		var thing := _nearest(world, kind)
 		if thing == null or not _walk(world, thing.centre(), 1.0):
 			return false
 		world.you.face = world.you.pos.direction_to(thing.centre())
 		world.using = true
-		_advance_until(world, func() -> bool: return world.you.pack[item] >= count or (World.YIELD.has(kind) and thing.stock == 0), 12.0)
+		_advance_until(world, func() -> bool: return world.you.pack.count(item) >= count or (World.YIELD.has(kind) and thing.stock == 0), 12.0)
 		world.using = false
-	return world.you.pack[item] >= count
+	return world.you.pack.count(item) >= count
 
 
 func _store_all(world: World) -> void:
@@ -121,7 +121,7 @@ func _press_at(world: World, at: Vector2, reach := 1.0) -> void:
 	world.use()
 
 
-## Walks up to someone and presses the use key: to hand over a tool if you have one, or else to talk.
+## Walks up to someone and presses the use key: to give them the tool in your hand, or else to talk.
 func _press_on(world: World, p: World.Person) -> void:
 	for tries in 5:
 		_walk(world, p.pos, 0.9)
@@ -150,12 +150,21 @@ func _give(world: World, wood: int, stone := 0) -> void:
 	world.store[Item.STONE] += stone
 
 
-## A fed fire in the yard, as if you had built it.
+## Takes something you carry in your hand.
+func _hold(world: World, item: int) -> void:
+	for i in World.SLOTS:
+		if world.you.pack.slots[i].x == item:
+			world.hand = i
+
+
+## A fed fire in the yard, made and set down by you.
 func _fire(world: World, wood := World.FIRE_HOLDS) -> World.Thing:
 	_give(world, 5)
+	world.craft(Item.FIRE)
 	_walk(world, Vector2(15.5, 22.5), 0.2)
 	world.you.face = Vector2.RIGHT
-	_check("a fire can be built in the yard", world.build(Make.FIRE))
+	world.use()
+	_check("a fire can be set down in the yard", world.fires.size() == 1 and world.held() == -1)
 	world.fires[-1].stock = wood
 	return world.fires[-1]
 
@@ -205,18 +214,13 @@ func _test_chores() -> void:
 	var world := _new(1)
 	_check("you chop wood by holding the key", _gather(world, Kind.TREE, 5))
 	_check("a tree that gave everything is a stump", world._growing.size() >= 1)
-	_check("building counts your pack", world.can_make(Make.FIRE))
+	_check("what you carry counts for making things", world.why_not(Item.FIRE) == "")
 	_store_all(world)
-	_check("the stores take everything", world.you.carried() == 0 and world.store[Item.WOOD] == 5)
+	_check("the stores take everything", world.you.pack.gathered() == 0 and world.store[Item.WOOD] == 5)
 	_check("you pick berries", _gather(world, Kind.BUSH, 3))
 	_check("you break stone", _gather(world, Kind.ROCK, 2))
 	_check("you draw water", _gather(world, Kind.POND, 3))
-	_check("your pack holds 8", world.you.carried() == 8)
-	world.using = true
-	_advance(world, 3.0)
-	world.using = false
-	_check("a full pack takes no more", world.you.carried() <= 8)
-	_check("a full pack says so", world.prompt(world.target())[0] == "Your pack is full" or world.you.carried() < 8)
+	_check("each in a slot of its own", world.you.pack.slots.count(World.Pack.EMPTY) == World.SLOTS - 3)
 
 	world = _new(2)
 	var tree := _nearest(world, Kind.TREE)
@@ -229,13 +233,97 @@ func _test_chores() -> void:
 	_walk(world, Vector2(25, 28))
 	_advance(world, 110.0)
 	_check("away from home you eat only from your pack", world.you.needs[Item.FOOD] < World.MEAL_AT and world.store[Item.FOOD] == 3)
-	world.you.pack[Item.FOOD] = 2
+	world.you.pack.add(Item.FOOD)
+	world.you.pack.add(Item.FOOD)
 	_advance(world, 1.0)
-	_check("you eat what you carry", world.you.pack[Item.FOOD] < 2 and world.you.needs[Item.FOOD] > World.MEAL_AT)
-	world.you.pack[Item.FOOD] = 0
+	_check("you eat what you carry", world.you.pack.count(Item.FOOD) < 2 and world.you.needs[Item.FOOD] > World.MEAL_AT)
+	world.you.pack.drop_gathered()
 	world.you.needs[Item.FOOD] = 0.05
 	_advance(world, 20.0)
 	_check("going without slows you but does not kill you", world.you.weak() and world.you.needs[Item.FOOD] == 0.0)
+
+
+func _test_pack() -> void:
+	var world := _new(1)
+	var pack := world.you.pack
+	for n in World.STACK + 1:
+		pack.add(Item.WOOD)
+	_check("a slot holds 8 of a kind and the next one goes beside it", pack.slots[0] == Vector2i(Item.WOOD, 8) and pack.slots[1] == Vector2i(Item.WOOD, 1))
+	pack.remove(Item.WOOD)
+	_check("the smaller pile is used up first", pack.slots[0].y == 8 and pack.slots[1] == World.Pack.EMPTY)
+	pack.add(Item.AXE)
+	pack.add(Item.AXE)
+	_check("every tool takes a slot", pack.slots[1].x == Item.AXE and pack.slots[2].x == Item.AXE)
+	while pack.room_for(Item.PICK) >= 0:
+		pack.add(Item.PICK)
+	pack.remove(Item.WOOD)
+	_check("a full pack still has room on a pile", pack.room_for(Item.WOOD) == 0 and pack.room_for(Item.FOOD) < 0)
+	var bush := _nearest(world, Kind.BUSH)
+	_walk(world, bush.centre(), 1.0)
+	world.you.face = world.you.pos.direction_to(bush.centre())
+	_check("but takes nothing new, and says so", world.prompt(world.target()) == ["Your pack is full", false])
+	world.using = true
+	_advance(world, 3.0)
+	world.using = false
+	_check("even if you try", pack.count(Item.FOOD) == 0 and bush.stock == 4)
+	_give(world, 20, 20)
+	_check("nor is there room for another tool", world.why_not(Item.AXE).begins_with("Your pack is full"))
+	_store_all(world)
+	_check("the stores take only what you gathered", pack.gathered() == 0 and pack.count(Item.AXE) == 2)
+
+	for item: int in World.MATERIALS:
+		var took := PackedFloat32Array()
+		for tool: bool in [false, true]:
+			world = _new(1)
+			if tool:
+				world.you.pack.add(World.TOOL_OF[item])
+				world.hand = 5
+			var source := _nearest(world, World.SOURCE.find_key(item))
+			_walk(world, source.centre(), 1.0)
+			world.you.face = world.you.pos.direction_to(source.centre())
+			var from := world.time
+			world.using = true
+			_advance_until(world, func() -> bool: return world.you.pack.count(item) == 3, 20.0)
+			took.append(world.time - from)
+		print("   3 %s: %.1f s by hand, %.1f s with the %s" % [World.ITEM_NAMES[item], took[0], took[1], World.ITEM_NAMES[World.TOOL_OF[item]]])
+		_check("the %s in your pack makes you twice as fast" % World.ITEM_NAMES[World.TOOL_OF[item]], took[0] > took[1] * 2.0)
+
+
+func _test_bench() -> void:
+	var world := _new(1)
+	var opened: Array[int] = [0]
+	world.bench_used.connect(func() -> void: opened[0] += 1)
+	_press_at(world, world.bench.centre())
+	_check("you use the workbench beside your door", opened[0] == 1)
+	_check("it tells what is missing", world.why_not(Item.AXE) == "You need 3 more wood and 2 more stone for that.")
+	world.craft(Item.AXE)
+	_check("and makes nothing for free", world.you.pack.slots.count(World.Pack.EMPTY) == World.SLOTS)
+	_give(world, 20, 20)
+	world.you.pack.add(Item.WOOD)
+	world.craft(Item.AXE)
+	_check("a tool ends up in your hand", world.held() == Item.AXE)
+	_check("made from your pack first, then the stores", world.you.pack.count(Item.WOOD) == 0 and world.store[Item.WOOD] == 18 and world.store[Item.STONE] == 18)
+	world.craft(Item.AXE)
+	_check("you can make a second one", world.you.pack.count(Item.AXE) == 2)
+	world.craft(Item.LANTERN)
+	_check("one lantern is enough", world.has_lantern() and world.why_not(Item.LANTERN) == "You have a lantern already.")
+
+	# With a campfire in your hand you still chop the tree in front of you, and set the fire down in the open.
+	world.craft(Item.FIRE)
+	var tree := _nearest(world, Kind.TREE)
+	_walk(world, tree.centre() + Vector2(0.0, 1.0), 0.1)
+	world.you.face = Vector2.UP
+	_check("a fire does not go where a tree stands", not world.can_set_down())
+	world.use()
+	world.using = true
+	_advance(world, 1.0)
+	_check("so you chop that tree instead", world.fires.is_empty() and world.you.pack.count(Item.WOOD) > 0)
+	world.using = false
+	world.you.face = Vector2.DOWN
+	_check("with open ground ahead it can go down", world.can_set_down())
+	world.using = true
+	world.use()
+	_check("and does", world.fires.size() == 1 and world.you.pack.count(Item.FIRE) == 0)
 
 
 func _test_walking() -> void:
@@ -266,7 +354,7 @@ func _test_walking() -> void:
 	var clean := true
 	for k in 4:
 		world = _new(k)
-		world.lantern = true
+		world.you.pack.add(Item.LANTERN)
 		for leg in 120:
 			world.oil = 1.0
 			world.heading = Vector2.from_angle(rng.randf_range(0.0, TAU))
@@ -279,6 +367,7 @@ func _test_walking() -> void:
 							clean = false
 	_check("you never end up inside a tree, wall, rock or the pond", clean)
 	world = _new(1)
+	world.you.pos = Vector2(15.5, 21.5)
 	var path := world.you.pos
 	world.heading = Vector2.RIGHT
 	_advance(world, 1.0)
@@ -332,16 +421,16 @@ func _test_stranger() -> void:
 
 
 func _test_helpers() -> void:
-	for item in World.ITEM_NAMES.size():
+	for item: int in World.MATERIALS:
+		var tool: int = World.TOOL_OF[item]
 		var world := _with_helper(10 + item)
 		var p := world.helpers[0]
 		_press_on(world, p)
-		_check("without a tool to give you talk", p.tool < 0 and p.met)
+		_check("with empty hands you talk", p.chore < 0 and p.met)
 		_give(world, 10, 10)
-		world.craft(World.MAKE_TOOL.find_key(item))
-		_check("a tool is made from the stores", world.tools == [item])
+		world.craft(tool)
 		_press_on(world, p)
-		_check("handing it over", p.tool == item and world.tools.is_empty())
+		_check("the tool in your hand becomes their chore", p.chore == item and world.you.pack.count(tool) == 0)
 		world.fires[0].stock = 0
 		var before := world.store[item]
 		_advance(world, 120.0)
@@ -355,57 +444,63 @@ func _test_helpers() -> void:
 	var world := _with_helper(20)
 	var p := world.helpers[0]
 	_give(world, 20, 10)
-	world.craft(Make.AXE)
-	world.craft(Make.BUCKET)
-	_check("the newest tool is offered first", world.offer() == Item.WATER)
-	world.offered += 1
-	_check("and you can switch", world.offer() == Item.WOOD)
+	world.craft(Item.AXE)
+	world.craft(Item.BUCKET)
+	world.you.pack.add(Item.FOOD)
+	_hold(world, Item.FOOD)
 	_press_on(world, p)
-	_check("they take the one you offer", p.tool == Item.WOOD)
+	_check("you do not give away what is not in your hand", p.chore < 0 and world.you.pack.count(Item.FOOD) == 1)
+	_hold(world, Item.AXE)
+	_check("the prompt names what you would give", world.prompt(p) == ["Give Bram the axe", true])
+	_press_on(world, p)
+	_check("they take what you hold", p.chore == Item.WOOD and world.you.pack.count(Item.BUCKET) == 1)
 	_advance(world, 5.0)
+	_hold(world, Item.BUCKET)
+	_check("the prompt says it is a swap", world.prompt(p) == ["Swap Bram's axe for the bucket", true])
 	_press_on(world, p)
-	_check("a second tool is swapped for the first", p.tool == Item.WATER and world.tools == [Item.WOOD])
+	_check("a second tool is swapped for the first", p.chore == Item.WATER and world.held() == Item.AXE and world.you.pack.count(Item.BUCKET) == 0)
+	world.craft(Item.BUCKET)
+	_press_on(world, p)
+	_check("nobody takes a tool they have", world.held() == Item.BUCKET and world.prompt(p)[0] == "Talk to Bram")
 	_skip_to(world, World.DAY_SECONDS - 1.0)
 	_check("they come to the fire at dusk", _advance_until(world, func() -> bool: return p.doing == Doing.SITTING, 21.0))
-	_check("with empty hands", p.carried() == 0)
+	_check("with empty hands", p.pack.gathered() == 0)
 
 
 func _test_building() -> void:
 	var world := _with_helper(4)
 	var p := world.helpers[0]
-	_check("no house without the materials", not world.can_make(Make.HOUSE))
+	_check("no house without the materials", world.why_not(Item.HOUSE) != "")
 	_give(world, 24, 12)
+	world.craft(Item.HOUSE)
+	_check("you carry it off as a bundle", world.placing() == Item.HOUSE and world.houses.size() == 1)
 	_walk(world, Vector2(20.5, 26.5), 0.3)
-	var built := false
 	for facing: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
 		world.you.face = facing
-		if not built and world.fits(Make.HOUSE, world.site(Make.HOUSE)):
-			built = world.build(Make.HOUSE)
-	_check("a house fits near home", built)
+		if world.can_set_down():
+			world.use()
+	_check("a house fits near home", world.houses.size() == 2 and world.placing() == -1)
 	_check("the camper moves in", p.home == world.houses[1])
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
 	_check("and sleeps in its bed", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0) and p.pos == p.home.bed())
 	_check("you are not walled in", _walk(world, world.you.home.beside_bed(), 0.5))
-	_check("nothing can be built on a doorstep", not world.fits(Make.FIRE, world.houses[1].doorstep()))
-	_check("nor inside a house", not world.fits(Make.FIRE, world.houses[1].tile + Vector2i(2, 2)))
-	var lantern := _new(4)
-	_give(lantern, 10, 10)
-	lantern.craft(Make.LANTERN)
-	_check("one lantern is enough", lantern.lantern and not lantern.can_make(Make.LANTERN) and lantern.store[Item.WOOD] == 7)
+	_check("nothing can be built on a doorstep", not world.fits(Item.FIRE, world.houses[1].doorstep()))
+	_check("nor inside a house", not world.fits(Item.FIRE, world.houses[1].tile + Vector2i(2, 2)))
 
 
 func _test_dark() -> void:
 	var world := _new(1)
-	world.you.pack[Item.FOOD] = 2
+	world.you.pack.add(Item.FOOD)
+	world.you.pack.add(Item.AXE)
 	world.you.pos = Vector2(45.5, 20.5)
 	_walk(world, world.hideout, 0.3, 40.0)
 	_check("without a lantern the woods catch you, even by day", world.falls == 1)
-	_check("you lose what you carried", world.you.carried() == 0)
+	_check("you lose what you gathered but not your tools", world.you.pack.gathered() == 0 and world.you.pack.count(Item.AXE) == 1)
 	_check("you come round at home", world.you.pos == world.you.home.bed())
 	_check("and get up again", _advance_until(world, func() -> bool: return world.you.doing != Doing.ASLEEP, 300.0) and world.phase() == World.Phase.DAY)
 
 	world = _new(1)
-	world.lantern = true
+	world.you.pack.add(Item.LANTERN)
 	world.you.pos = Vector2(47.5, 20.5)
 	var trespass := false
 	var seen := 0
@@ -422,7 +517,7 @@ func _test_dark() -> void:
 	_check("once it is out they come", _advance_until(world, func() -> bool: return world.falls == 1, 10.0))
 
 	world = _new(1)
-	world.lantern = true
+	world.you.pack.add(Item.LANTERN)
 	world.oil = 0.0
 	_advance(world, 1.0)
 	_check("an empty lantern stays empty out in the yard", world.oil == 0.0)
@@ -440,7 +535,7 @@ func _test_rescue() -> void:
 	var slowest := 0.0
 	for map_seed in 25:
 		var world := _new(map_seed)
-		world.lantern = true
+		world.you.pack.add(Item.LANTERN)
 		var start := world.time
 		_walk(world, world.hideout, 1.0)
 		if world.target() == world.lost:
@@ -456,7 +551,7 @@ func _test_rescue() -> void:
 	print("   knowing the way: lantern %d%% to %d%% full at the end, slowest trip %.0f s" % [left.x * 100.0, left.y * 100.0, slowest])
 
 	var world := _new(3)
-	world.lantern = true
+	world.you.pack.add(Item.LANTERN)
 	_walk(world, world.hideout, 1.0)
 	world.use()
 	_check("they follow you", world.following)
@@ -467,7 +562,7 @@ func _test_rescue() -> void:
 	_check("they go back to their hiding place", not world.following and world.lost.pos == world.hideout)
 
 	world = _new(3)
-	world.lantern = true
+	world.you.pack.add(Item.LANTERN)
 	_fire(world)
 	_walk(world, world.hideout, 1.0)
 	world.use()
@@ -480,29 +575,28 @@ func _test_rescue() -> void:
 	_check("and different bedrolls", world.helpers[0].camp != world.helpers[1].camp)
 
 
-func _test_month() -> void:
-	for map_seed in 3:
-		var world := _with_helper(30 + map_seed)
-		world.lantern = true
-		_walk(world, world.hideout, 1.0)
-		world.use()
-		_walk(world, Vector2(20.5, 21.5), 0.5)
-		_give(world, 20, 10)
-		world.craft(Make.AXE)
-		_press_on(world, world.helpers[0])
-		world.craft(Make.BASKET)
-		_press_on(world, world.helpers[1])
-		_check("both have a job", world.helpers.all(func(p: World.Person) -> bool: return p.tool >= 0))
-		var awake_late := 0
-		for night in 30:
-			_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS + 60.0)
-			_advance(world, 1.0)
-			_skip_to(world, 1.0)
-			world.store[Item.WATER] = 9
-			_advance(world, World.DAY_SECONDS + World.DUSK_SECONDS + 35.0)
-			for p in world.helpers:
-				if p.doing != Doing.ASLEEP:
-					awake_late += 1
-		_check("for a month they are all in bed at night (%d late)" % awake_late, awake_late == 0)
-		_check("nobody goes hungry with one basket", world.helpers.all(func(p: World.Person) -> bool: return p.needs[Item.FOOD] > 0.0))
-		print("   after a month: %d food, %d wood" % [world.store[Item.FOOD], world.store[Item.WOOD]])
+func _test_month(map_seed: int) -> void:
+	var world := _with_helper(map_seed)
+	world.you.pack.add(Item.LANTERN)
+	_walk(world, world.hideout, 1.0)
+	world.use()
+	_walk(world, Vector2(20.5, 21.5), 0.5)
+	_give(world, 20, 10)
+	world.craft(Item.AXE)
+	_press_on(world, world.helpers[0])
+	world.craft(Item.BASKET)
+	_press_on(world, world.helpers[1])
+	_check("both have a job", world.helpers.all(func(p: World.Person) -> bool: return p.chore >= 0))
+	var awake_late := 0
+	for night in 30:
+		_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS + 60.0)
+		_advance(world, 1.0)
+		_skip_to(world, 1.0)
+		world.store[Item.WATER] = 9
+		_advance(world, World.DAY_SECONDS + World.DUSK_SECONDS + 35.0)
+		for p in world.helpers:
+			if p.doing != Doing.ASLEEP:
+				awake_late += 1
+	_check("for a month they are all in bed at night (%d late)" % awake_late, awake_late == 0)
+	_check("nobody goes hungry with one basket", world.helpers.all(func(p: World.Person) -> bool: return p.needs[Item.FOOD] > 0.0))
+	print("   after a month: %d food, %d wood" % [world.store[Item.FOOD], world.store[Item.WOOD]])

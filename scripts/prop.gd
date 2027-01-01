@@ -63,6 +63,8 @@ func _draw() -> void:
 			_draw_pine()
 		World.Kind.STORES:
 			_draw_stores()
+		World.Kind.BENCH:
+			_draw_bench()
 		World.Kind.FIRE:
 			_draw_fire()
 
@@ -116,6 +118,21 @@ func _draw_stores() -> void:
 		line(Vector2(x, -0.24), Vector2(x, 0.34), Look.LOG_DARK, 0.04)
 	box(0.08, -0.56, 0.36, 0.34, Look.TIMBER, Look.INK)
 	disc(Vector2(0.26, -0.56), 0.11, Look.ITEM_COLORS[World.Item.FOOD], Look.INK, 0.025)
+
+
+# A bench with a hammer and a saw on it, and shavings underneath.
+func _draw_bench() -> void:
+	_shadow(0.66)
+	for x: float in [-0.52, 0.38]:
+		box(x, 0.0, 0.14, 0.32, Look.LOG_DARK, Look.INK, 0.03)
+	for shaving: Vector2 in [Vector2(-0.16, 0.24), Vector2(0.06, 0.3), Vector2(0.2, 0.2)]:
+		disc(shaving, 0.05, Look.CUT)
+	box(-0.6, -0.46, 1.2, 0.4, Look.TIMBER, Look.INK)
+	box(-0.6, -0.06, 1.2, 0.14, Look.LOG, Look.INK)
+	line(Vector2(-0.46, -0.14), Vector2(-0.26, -0.32), Look.BARK_DARK, 0.06)
+	poly(PackedVector2Array([Vector2(-0.38, -0.34), Vector2(-0.28, -0.42), Vector2(-0.12, -0.28), Vector2(-0.2, -0.2)]), Look.STEEL, Look.INK, 0.025)
+	poly(PackedVector2Array([Vector2(0.0, -0.18), Vector2(0.36, -0.38), Vector2(0.42, -0.24), Vector2(0.04, -0.12)]), Look.STEEL, Look.INK, 0.025)
+	box(0.36, -0.4, 0.14, 0.2, Look.BARK, Look.INK, 0.025)
 
 
 func _draw_fire() -> void:

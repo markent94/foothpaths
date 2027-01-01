@@ -3,12 +3,16 @@ extends RefCounted
 ## The valley and its rules: plain data with no scene nodes, so it runs headless and in tests.
 ##
 ## You are one person, and at first you do every chore by hand: pick berries, draw water, chop wood,
-## break stone, feed the fire. Other people can take chores over. Hand someone a tool and they do that
-## chore from then on, in their own way. The first of them is a stranger who sees your fire at dusk;
-## another is lost in the woods to the east, where it is dark even by day.
+## break stone, feed the fire. At the workbench you make tools, which speed up your own chores. But give
+## someone a tool and they take that chore over from then on, in their own way. The first of them is a
+## stranger who sees your fire at dusk; another is lost in the woods to the east, where it is dark even
+## by day.
+##
+## Everything you carry sits in the slots of your pack, and one of those slots is in your hand. That is
+## what you give away or set down.
 ##
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
-## burns. Without light they catch you, and you come round at home with an empty pack.
+## burns. Without light they catch you, and you come round at home without what you gathered.
 ##
 ## Distances are in tiles and times in seconds.
 
@@ -19,12 +23,12 @@ signal regrown(thing: Thing)
 signal gained(at: Vector2, item: int)
 signal said(who: Person, line: String)
 signal told(text: String)  # news worth a line across the screen
+signal bench_used  # you want to make something
 
-enum Item { FOOD, WATER, WOOD, STONE }
-enum Kind { TREE, BUSH, ROCK, POND, THICKET, WALL, STORES, FIRE }
+enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, HOUSE }
+enum Kind { TREE, BUSH, ROCK, POND, THICKET, WALL, STORES, BENCH, FIRE }
 enum Phase { DAY, DUSK, NIGHT }
 enum Doing { STANDING, WALKING, WORKING, SITTING, ASLEEP }
-enum Make { FIRE, LANTERN, AXE, BASKET, BUCKET, PICK, HOUSE }
 
 const W := 72
 const H := 40
@@ -48,8 +52,9 @@ const TRAIL_PACE := 0.3  # how much faster a fully worn trail is
 const BODY := 0.28  # how wide a person is, as a radius
 const REACH := 1.35  # how far you can use things from
 const PEOPLE_FIRST := 0.4  # how much closer people count as being, so that you can talk beside a fire
-const YOUR_ROOM := 8  # how many items fit in your pack
-const THEIR_ROOM := 4
+const SLOTS := 8  # in your pack
+const STACK := 8  # how many pieces of one material fit in a slot
+const THEIR_ROOM := 4  # how many pieces a helper carries
 const HOMELY := 8.0  # how close to the stores counts as being at home
 
 const NEED_SECONDS := 240.0  # from full to starving, and from full to parched
@@ -58,33 +63,29 @@ const MEAL := 0.4
 const AWAKE_SECONDS := 250.0  # from fully rested to worn out
 const SLEEP_SECONDS := 60.0
 
-const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone"]
+const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "house"]
+const MATERIALS: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE]  # what you gather; the rest is made
+const TOOL_OF := {Item.FOOD: Item.BASKET, Item.WATER: Item.BUCKET, Item.WOOD: Item.AXE, Item.STONE: Item.PICK}
 const SOURCE := {Kind.TREE: Item.WOOD, Kind.BUSH: Item.FOOD, Kind.ROCK: Item.STONE, Kind.POND: Item.WATER}
 const YIELD := {Kind.TREE: 3, Kind.BUSH: 4, Kind.ROCK: 4}  # a pond never runs dry
 const REGROW := {Kind.TREE: 150.0, Kind.BUSH: 110.0, Kind.ROCK: 200.0}  # since something was last taken
-const GATHER_SECONDS := {Item.FOOD: 0.55, Item.WATER: 0.6, Item.WOOD: 1.0, Item.STONE: 1.2}
-const HELPER_SLOWER := 4.0  # how much longer a helper takes than you
-const KNACK_SLOWER := 2.0  # and how much longer at what they are good at
+const GATHER_SECONDS := {Item.FOOD: 0.45, Item.WATER: 0.45, Item.WOOD: 0.6, Item.STONE: 0.7}  # for you, with the right tool
+const BARE_HANDS := 2.2  # how much longer you take without it
+const HELPER_SLOWER := 6.0  # how much longer a helper takes
+const KNACK_SLOWER := 3.0  # and how much longer at what they are good at
 const FEED_SECONDS := 0.35  # to put one wood on a fire
 # How far things reach from the middle of their tile. Anything not listed fills its tile.
 const GIRTH := {Kind.TREE: 0.34, Kind.BUSH: 0.4, Kind.ROCK: 0.42, Kind.THICKET: 0.5, Kind.FIRE: 0.36}
 
 const COSTS := {
-	Make.FIRE: {Item.WOOD: 5},
-	Make.LANTERN: {Item.WOOD: 3, Item.STONE: 2},
-	Make.AXE: {Item.WOOD: 3, Item.STONE: 2},
-	Make.BASKET: {Item.WOOD: 4},
-	Make.BUCKET: {Item.WOOD: 4},
-	Make.PICK: {Item.WOOD: 3, Item.STONE: 3},
-	Make.HOUSE: {Item.WOOD: 12, Item.STONE: 6},
+	Item.FIRE: {Item.WOOD: 5},
+	Item.LANTERN: {Item.WOOD: 3, Item.STONE: 2},
+	Item.AXE: {Item.WOOD: 3, Item.STONE: 2},
+	Item.BASKET: {Item.WOOD: 4},
+	Item.BUCKET: {Item.WOOD: 4},
+	Item.PICK: {Item.WOOD: 3, Item.STONE: 3},
+	Item.HOUSE: {Item.WOOD: 12, Item.STONE: 6},
 }
-const MAKE_NAMES := {
-	Make.FIRE: "Fire", Make.LANTERN: "Lantern", Make.AXE: "Axe", Make.BASKET: "Basket",
-	Make.BUCKET: "Bucket", Make.PICK: "Pick", Make.HOUSE: "House",
-}
-const MAKE_TOOL := {Make.AXE: Item.WOOD, Make.BASKET: Item.FOOD, Make.BUCKET: Item.WATER, Make.PICK: Item.STONE}
-# A tool is known by the item it is for.
-const TOOL_NAMES := {Item.FOOD: "basket", Item.WATER: "bucket", Item.WOOD: "axe", Item.STONE: "pick"}
 
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 20.0  # how long one wood burns
@@ -191,20 +192,70 @@ class House:
 		return found
 
 
+## What someone carries, in slots. A slot holds some pieces of one material, or a single thing that was made.
+class Pack:
+	const EMPTY := Vector2i(-1, 0)
+
+	var slots: Array[Vector2i] = []  # which Item, and how many of it
+	var stack: int  # how many pieces of a material fit in a slot
+
+	func _init(size: int, pieces: int) -> void:
+		slots.resize(size)
+		slots.fill(EMPTY)
+		stack = pieces
+
+	func count(item: int) -> int:
+		var total := 0
+		for slot in slots:
+			if slot.x == item:
+				total += slot.y
+		return total
+
+	## The slot that one more of an item would go into, or -1 if there is no room for it.
+	func room_for(item: int) -> int:
+		for i in slots.size():
+			if item in MATERIALS and slots[i].x == item and slots[i].y < stack:
+				return i
+		return slots.find(EMPTY)
+
+	## Adds one of an item, for which there has to be room. Returns the slot it went into.
+	func add(item: int) -> int:
+		var i := room_for(item)
+		slots[i] = Vector2i(item, slots[i].y + 1)
+		return i
+
+	func remove(item: int) -> void:
+		for i in range(slots.size() - 1, -1, -1):
+			if slots[i].x == item:
+				slots[i] = Vector2i(item, slots[i].y - 1) if slots[i].y > 1 else EMPTY
+				return
+
+	## How many pieces of material are in it.
+	func gathered() -> int:
+		var total := 0
+		for item in MATERIALS:
+			total += count(item)
+		return total
+
+	func drop_gathered() -> void:
+		for i in slots.size():
+			if slots[i].x in MATERIALS:
+				slots[i] = EMPTY
+
+
 class Person:
 	var name: String
 	var style: int  # which coat and hair they have
 	var pos: Vector2
 	var face := Vector2.DOWN
 	var doing: int = Doing.STANDING
-	var pack := PackedInt32Array([0, 0, 0, 0])  # by Item
-	var room := THEIR_ROOM
+	var pack := Pack.new(THEIR_ROOM, 1)
 	var needs := PackedFloat32Array([1.0, 1.0])  # food and water, by Item
 	var rest := 1.0
 	var work := 0.0  # 0..1 through the piece being worked on
 	var task := -1  # the Item being worked on, or -1
 	var knack := -1  # the Item they gather twice as fast as other helpers
-	var tool := -1  # the Item whose tool they were given, or -1
+	var chore := -1  # the Item they gather, since you gave them the tool for it, or -1
 	var home: House
 	var camp := Vector2.ZERO  # without a house: where their bedroll lies
 	var goal: Thing  # what they are on their way to gather from
@@ -212,12 +263,6 @@ class Person:
 	var route := PackedVector2Array()  # the turns still ahead
 	var route_to := Vector2.INF
 	var route_layout := -1
-
-	func carried() -> int:
-		var total := 0
-		for count in pack:
-			total += count
-		return total
 
 	func bed() -> Vector2:
 		return home.bed() if home != null else camp
@@ -243,6 +288,7 @@ var things := {}  # Vector2i -> Thing
 var fires: Array[Thing] = []
 var houses: Array[House] = []
 var stores: Thing
+var bench: Thing
 var store := PackedInt32Array([3, 3, 0, 0])  # what is in the stores, by Item
 var trails := PackedFloat32Array()  # 0..1 per trail cell: how trodden the ground is
 var lights: Array[Vector3] = []  # x, y, radius
@@ -255,9 +301,7 @@ var following := false  # the lost one is on your heels
 var hideout: Vector2  # where the lost one waits
 var heading := Vector2.ZERO  # which way you are trying to walk
 var using := false  # the use key is held down
-var tools: Array[int] = []  # the tools in your pack, by Item
-var offered := 0  # which of them you would hand over
-var lantern := false
+var hand := 0  # which slot of your pack is in your hand
 var oil := 1.0  # how full the lantern is
 var falls := 0  # how often the dark has caught you
 
@@ -281,17 +325,18 @@ func _init(map_seed: int) -> void:
 	_grid.region = Rect2i(0, 0, W, H)
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.update()
-	for item in ITEM_NAMES.size():
+	for item in MATERIALS:
 		_knacks.insert(_rng.randi_range(0, _knacks.size()), item)
 
 	var home := _raise_house(Vector2i(11, 15))
 	stores = _add(Kind.STORES, Vector2i(18, 19))
+	bench = _add(Kind.BENCH, Vector2i(15, 19))
 	_plant_woods()
 	_plant_meadow()
 	_tread_road(home)
 
-	you = _person(0, Vector2(15.5, 20.5))
-	you.room = YOUR_ROOM
+	you = _person(0, Vector2(13.5, 20.5))
+	you.pack = Pack.new(SLOTS, STACK)
 	you.home = home
 	home.owner = you
 	lost = _person(2, hideout)
@@ -363,9 +408,13 @@ func fire_light(fire: Thing) -> float:
 	return lerpf(EMBER_LIGHT, FIRE_LIGHT, fire.glow)
 
 
+func has_lantern() -> bool:
+	return you.pack.count(Item.LANTERN) > 0
+
+
 ## How far your lantern reaches right now; 0 while it is not burning.
 func lantern_light() -> float:
-	if not lantern or oil <= 0.0 or you.doing == Doing.ASLEEP or not (is_dark(you.pos) or phase() == Phase.DUSK):
+	if not has_lantern() or oil <= 0.0 or you.doing == Doing.ASLEEP or not (is_dark(you.pos) or phase() == Phase.DUSK):
 		return 0.0
 	return LANTERN_LIGHT * clampf(oil * LANTERN_SECONDS / LANTERN_LOW, 0.4, 1.0)
 
@@ -401,7 +450,7 @@ func _step_fire(fire: Thing, dt: float) -> void:
 
 # The lantern burns only where nothing else gives light, and fills up again beside a fire or at home.
 func _step_lantern(dt: float) -> void:
-	if not lantern:
+	if not has_lantern():
 		return
 	var before := oil * LANTERN_SECONDS
 	if fires.any(func(f: Thing) -> bool: return f.centre().distance_to(you.pos) < 3.0) or you.home.middle().distance_to(you.pos) < 3.5:
@@ -451,18 +500,22 @@ func prompt(what: Variant) -> Array:
 	if what is Person:
 		if what == lost:
 			return ["Take %s home" % lost.name, true]
-		if not tools.is_empty():
-			return ["Give %s the %s" % [what.name, TOOL_NAMES[offer()]], true]
+		if chore_to_give(what) >= 0 and what.chore >= 0:
+			return ["Swap %s's %s for the %s" % [what.name, ITEM_NAMES[TOOL_OF[what.chore]], ITEM_NAMES[held()]], true]
+		if chore_to_give(what) >= 0:
+			return ["Give %s the %s" % [what.name, ITEM_NAMES[held()]], true]
 		return ["Talk to %s" % what.name, true]
 	if what is Thing:
 		if what.kind == Kind.STORES:
-			return ["Put everything away", true]
+			return ["Put away what you gathered", true]
+		if what.kind == Kind.BENCH:
+			return ["Make something", true]
 		if what.kind == Kind.FIRE:
 			var level := "%d of %d wood on it" % [what.stock, FIRE_HOLDS]
 			if what.stock >= FIRE_HOLDS:
 				return ["Enough wood for the night", false]
 			return ["Add wood, %s" % level, true] if have(Item.WOOD) > 0 else ["Needs wood, %s" % level, false]
-		if you.carried() >= you.room:
+		if you.pack.room_for(SOURCE[what.kind]) < 0:
 			return ["Your pack is full", false]
 		match what.kind:
 			Kind.TREE:
@@ -478,11 +531,14 @@ func prompt(what: Variant) -> Array:
 
 ## Whether the target is worked on by holding the key down instead of pressing it once.
 func is_held(what: Variant) -> bool:
-	return what is Thing and what.kind != Kind.STORES
+	return what is Thing and not what.kind in [Kind.STORES, Kind.BENCH]
 
 
 ## The use key was pressed. Chores go on for as long as it stays down; everything else happens once.
 func use() -> void:
+	if can_set_down():
+		_set_down()
+		return
 	var what: Variant = target()
 	if what is House:
 		if may_sleep():
@@ -492,12 +548,14 @@ func use() -> void:
 			following = true
 			_crumbs.clear()
 			said.emit(lost, "You came! Stay close, please.")
-		elif tools.is_empty():
-			_chat(what)
-		else:
+		elif chore_to_give(what) >= 0:
 			_hand_over(what)
+		else:
+			_chat(what)
 	elif what is Thing and what.kind == Kind.STORES:
 		_unload(you)
+	elif what is Thing and what.kind == Kind.BENCH:
+		bench_used.emit()
 
 
 func may_sleep() -> bool:
@@ -506,48 +564,61 @@ func may_sleep() -> bool:
 
 ## How much of an item you have to spend, in your pack and the stores together.
 func have(item: int) -> int:
-	return you.pack[item] + store[item]
+	return you.pack.count(item) + store[item]
 
 
-## The tool you would hand over, as the Item it is for.
-func offer() -> int:
-	return tools[offered % tools.size()]
+## What you have in your hand, as an Item, or -1.
+func held() -> int:
+	return you.pack.slots[hand].x
 
 
-func can_make(make: int) -> bool:
-	if make == Make.LANTERN and lantern:
-		return false
-	var cost: Dictionary = COSTS[make]
-	for item: int in cost:
-		if have(item) < cost[item]:
-			return false
-	return true
+## The chore someone would take over if you gave them what is in your hand, or -1.
+func chore_to_give(p: Person) -> int:
+	var chore: Variant = TOOL_OF.find_key(held())
+	return -1 if chore == null or chore == p.chore else chore
 
 
-static func is_building(make: int) -> bool:
-	return make == Make.FIRE or make == Make.HOUSE
+## What keeps you from making something, or an empty text if nothing does.
+func why_not(item: int) -> String:
+	if item == Item.LANTERN and has_lantern():
+		return "You have a lantern already."
+	var needs := PackedStringArray()
+	for material: int in COSTS[item]:
+		if have(material) < COSTS[item][material]:
+			needs.append("%d more %s" % [COSTS[item][material] - have(material), ITEM_NAMES[material]])
+	if not needs.is_empty():
+		return "You need %s for that." % " and ".join(needs)
+	return "Your pack is full. Put something away first." if you.pack.room_for(item) < 0 else ""
 
 
-## Makes a tool or the lantern. Buildings are put down with `build`.
-func craft(make: int) -> void:
-	if is_building(make) or not can_make(make):
+## Makes something out of what is in your pack and the stores, and puts it in your hand.
+func craft(item: int) -> void:
+	if why_not(item) != "":
 		return
-	_pay(COSTS[make])
-	if make == Make.LANTERN:
-		lantern = true
+	_pay(COSTS[item])
+	hand = you.pack.add(item)
+	if item == Item.LANTERN:
 		oil = 1.0
-	else:
-		tools.append(MAKE_TOOL[make])
-		offered = tools.size() - 1
+	struck.emit(bench)
+
+
+## The building in your hand, as an Item, or -1.
+func placing() -> int:
+	return held() if held() in [Item.FIRE, Item.HOUSE] and you.doing != Doing.ASLEEP else -1
+
+
+## Whether the use key sets down the building in your hand. While something is in the way, you use that instead.
+func can_set_down() -> bool:
+	return placing() >= 0 and fits(placing(), site(placing()))
 
 
 ## Where a building would go: right in front of you. For a house this is its north-west corner.
-func site(make: int) -> Vector2i:
+func site(building: int) -> Vector2i:
 	var here := Vector2i(you.pos.floor())
 	var ahead := Vector2i(0, 1 if you.face.y > 0.0 else -1)
 	if absf(you.face.x) > absf(you.face.y):
 		ahead = Vector2i(1 if you.face.x > 0.0 else -1, 0)
-	if make == Make.FIRE:
+	if building == Item.FIRE:
 		return here + ahead
 	match ahead:
 		Vector2i.LEFT:
@@ -560,8 +631,8 @@ func site(make: int) -> Vector2i:
 
 
 ## Every tile a building needs free: a house also needs its doorstep and the ground either side of it.
-func footprint(make: int, tile: Vector2i) -> Array[Vector2i]:
-	if make == Make.FIRE:
+func footprint(building: int, tile: Vector2i) -> Array[Vector2i]:
+	if building == Item.FIRE:
 		return [tile]
 	var tiles: Array[Vector2i] = []
 	for y in HOUSE_SIZE.y:
@@ -572,8 +643,8 @@ func footprint(make: int, tile: Vector2i) -> Array[Vector2i]:
 	return tiles
 
 
-func fits(make: int, tile: Vector2i) -> bool:
-	for t in footprint(make, tile):
+func fits(building: int, tile: Vector2i) -> bool:
+	for t in footprint(building, tile):
 		if is_solid(t) or t == Vector2i(you.pos.floor()):
 			return false
 		for house in houses:
@@ -585,35 +656,35 @@ func fits(make: int, tile: Vector2i) -> bool:
 	return true
 
 
-func build(make: int) -> bool:
-	var tile := site(make)
-	if not is_building(make) or not can_make(make) or not fits(make, tile):
-		return false
-	_pay(COSTS[make])
-	if make == Make.FIRE:
+func _set_down() -> void:
+	var building := placing()
+	var tile := site(building)
+	you.pack.slots[hand] = Pack.EMPTY
+	if building == Item.FIRE:
 		_add(Kind.FIRE, tile)
-	else:
-		var house := _raise_house(tile)
-		for p in helpers:
-			if p.home == null:
-				p.home = house
-				house.owner = p
-				told.emit("%s has a home now." % p.name)
-				break
-	return true
+		return
+	var house := _raise_house(tile)
+	for p in helpers:
+		if p.home == null:
+			p.home = house
+			house.owner = p
+			told.emit("%s has a home now." % p.name)
+			return
 
 
 func _pay(cost: Dictionary) -> void:
 	for item: int in cost:
-		var from_pack := mini(you.pack[item], cost[item])
-		you.pack[item] -= from_pack
-		store[item] -= cost[item] - from_pack
+		for n in cost[item]:
+			if you.pack.count(item) > 0:
+				you.pack.remove(item)
+			else:
+				store[item] -= 1
 
 
 func _usable(thing: Thing) -> bool:
 	if thing.kind == Kind.STORES:
-		return you.carried() > 0
-	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.FIRE]
+		return you.pack.gathered() > 0
+	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE]
 
 
 # How close something is, counting what you face as a little closer. INF when out of reach.
@@ -633,7 +704,7 @@ func _step_you(dt: float) -> void:
 			told.emit("Day %d" % day())
 		return
 	you.rest = maxf(0.0, you.rest - dt / AWAKE_SECONDS)
-	var what: Variant = target() if using else null
+	var what: Variant = target() if using and (_busy_with != null or not can_set_down()) else null
 	_busy_with = what if what is Thing else null
 	if heading != Vector2.ZERO:
 		you.face = heading.normalized()
@@ -656,22 +727,20 @@ func _go_to_bed() -> void:
 	you.work = 0.0
 
 
+# They take the tool from your hand. If they had one already, you get that one back.
 func _hand_over(p: Person) -> void:
-	var item := offer()
-	tools.erase(item)
-	offered = 0
-	if p.tool >= 0:
-		tools.append(p.tool)
-	p.tool = item
+	var chore := chore_to_give(p)
+	you.pack.slots[hand] = Pack.EMPTY if p.chore < 0 else Vector2i(TOOL_OF[p.chore], 1)
+	p.chore = chore
 	p.goal = null
 	p.met = true
-	said.emit(p, WELL_SUITED if item == p.knack else ILL_SUITED % TOOL_NAMES[p.knack])
+	said.emit(p, WELL_SUITED if chore == p.knack else ILL_SUITED % ITEM_NAMES[TOOL_OF[p.knack]])
 
 
 func _chat(p: Person) -> void:
 	p.met = true
 	p.face = p.pos.direction_to(you.pos)
-	if p.tool < 0:
+	if p.chore < 0:
 		said.emit(p, PASTS[p.knack])
 	else:
 		said.emit(p, _pick(AT_WORK if phase() == Phase.DAY else AT_THE_FIRE))
@@ -686,7 +755,7 @@ func _pick(lines: Array[String]) -> String:
 # One moment of work on a thing. Returns false if there is nothing to be done there.
 func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 	if thing.kind == Kind.FIRE:
-		var wood := have(Item.WOOD) if p == you else p.pack[Item.WOOD]
+		var wood := have(Item.WOOD) if p == you else p.pack.count(Item.WOOD)
 		if thing.stock >= FIRE_HOLDS or wood == 0:
 			return false
 		p.task = -1
@@ -697,17 +766,17 @@ func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 			if p == you:
 				_pay({Item.WOOD: 1})
 			else:
-				p.pack[Item.WOOD] -= 1
+				p.pack.remove(Item.WOOD)
 			struck.emit(thing)
 		return true
-	if not SOURCE.has(thing.kind) or not _usable(thing) or p.carried() >= p.room:
+	if not SOURCE.has(thing.kind) or not _usable(thing) or p.pack.room_for(SOURCE[thing.kind]) < 0:
 		return false
 	var item: int = SOURCE[thing.kind]
 	p.task = item
-	p.work += dt / GATHER_SECONDS[item] / (1.0 if p == you else KNACK_SLOWER if p.knack == item else HELPER_SLOWER)
+	p.work += dt / GATHER_SECONDS[item] / _slowness(p, item)
 	if p.work >= 1.0:
 		p.work = 0.0
-		p.pack[item] += 1
+		p.pack.add(item)
 		if YIELD.has(thing.kind):
 			thing.stock -= 1
 			thing.grow_in = REGROW[thing.kind]
@@ -718,10 +787,17 @@ func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 	return true
 
 
+# How much longer a chore takes someone than it takes you with the right tool. Yours helps from inside your pack.
+func _slowness(p: Person, item: int) -> float:
+	if p == you:
+		return 1.0 if you.pack.count(TOOL_OF[item]) > 0 else BARE_HANDS
+	return KNACK_SLOWER if p.knack == item else HELPER_SLOWER
+
+
 func _unload(p: Person) -> void:
-	for item in ITEM_NAMES.size():
-		store[item] += p.pack[item]
-		p.pack[item] = 0
+	for item in MATERIALS:
+		store[item] += p.pack.count(item)
+	p.pack.drop_gathered()
 	struck.emit(stores)
 
 
@@ -731,8 +807,8 @@ func _step_needs(p: Person, dt: float) -> void:
 		p.needs[item] = maxf(0.0, p.needs[item] - dt / NEED_SECONDS)
 		if p.needs[item] > MEAL_AT:
 			continue
-		if p == you and p.pack[item] > 0:
-			p.pack[item] -= 1
+		if p == you and p.pack.count(item) > 0:
+			p.pack.remove(item)
 		elif store[item] > 0 and (p != you or p.pos.distance_to(stores.centre()) < HOMELY):
 			store[item] -= 1
 		else:
@@ -789,7 +865,7 @@ func _free_spot(p: Person) -> Vector2:
 		for k in 8:
 			var tile := Vector2i((around.centre() + Vector2.from_angle(PI * 0.75 + k * TAU / 8.0) * ring).floor())
 			var taken := helpers.any(func(o: Person) -> bool: return o != p and o.home == null and Vector2i(o.camp.floor()) == tile)
-			if not taken and fits(Make.FIRE, tile):
+			if not taken and fits(Item.FIRE, tile):
 				return Vector2(tile) + MIDDLE
 	return around.centre() + Vector2(0.0, 1.2)
 
@@ -813,7 +889,7 @@ func _step_helper(p: Person, dt: float) -> void:
 	if phase() == Phase.NIGHT:
 		if p.doing == Doing.ASLEEP:
 			return
-		if p.carried() > 0:
+		if p.pack.gathered() > 0:
 			_deliver(p, dt)
 		elif _go(p, p.bedside(), dt, 0.1):
 			p.doing = Doing.ASLEEP
@@ -822,9 +898,9 @@ func _step_helper(p: Person, dt: float) -> void:
 	if p.doing == Doing.ASLEEP:
 		p.doing = Doing.STANDING
 		p.pos = p.bedside()
-	if p.carried() >= p.room or (p.carried() > 0 and phase() == Phase.DUSK):
+	if p.pack.gathered() >= THEIR_ROOM or (p.pack.gathered() > 0 and phase() == Phase.DUSK):
 		_deliver(p, dt)
-	elif p.tool < 0 or phase() == Phase.DUSK:
+	elif p.chore < 0 or phase() == Phase.DUSK:
 		_sit_down(p, dt)
 	else:
 		_gather(p, dt)
@@ -840,11 +916,11 @@ func _sit_down(p: Person, dt: float) -> void:
 
 
 func _gather(p: Person, dt: float) -> void:
-	if p.goal == null or not _usable(p.goal) or SOURCE[p.goal.kind] != p.tool:
+	if p.goal == null or not _usable(p.goal) or SOURCE[p.goal.kind] != p.chore:
 		p.goal = _find_source(p)
 		p.work = 0.0
 	if p.goal == null:
-		if p.carried() > 0:
+		if p.pack.gathered() > 0:
 			_deliver(p, dt)
 		else:
 			_sit_down(p, dt)
@@ -852,12 +928,12 @@ func _gather(p: Person, dt: float) -> void:
 		p.doing = Doing.WORKING
 
 
-# The handiest source for their tool: close to them and to the stores, out of the woods, and not someone else's.
+# The handiest source for their chore: close to them and to the stores, out of the woods, and not someone else's.
 func _find_source(p: Person) -> Thing:
 	var best: Thing = null
 	var closest := INF
 	for thing in _sources:
-		if SOURCE[thing.kind] != p.tool or not _usable(thing) or thing.tile.x > GLOOM_FROM - 2.0:
+		if SOURCE[thing.kind] != p.chore or not _usable(thing) or thing.tile.x > GLOOM_FROM - 2.0:
 			continue
 		var trek := thing.centre().distance_to(p.pos) + thing.centre().distance_to(stores.centre())
 		if trek >= closest or (thing.kind != Kind.POND and helpers.any(func(o: Person) -> bool: return o != p and o.goal == thing)):
@@ -870,7 +946,7 @@ func _find_source(p: Person) -> Thing:
 # Wood goes to a fire that has room for it first, and everything else to the stores.
 func _deliver(p: Person, dt: float) -> void:
 	var fire := _home_fire()
-	if p.pack[Item.WOOD] > 0 and fire != null and fire.stock < FIRE_HOLDS:
+	if p.pack.count(Item.WOOD) > 0 and fire != null and fire.stock < FIRE_HOLDS:
 		if _go(p, fire.centre(), dt, 1.1) and _work_on(p, fire, dt):
 			p.doing = Doing.WORKING
 	elif _go(p, stores.centre(), dt, 1.1):
@@ -963,17 +1039,17 @@ func _step_murk(m: Murk, dt: float) -> void:
 	m.pos += going * dt
 
 
-# The dark has caught you: you come round at home, and whatever you carried is gone.
+# The dark has caught you: you come round at home, and whatever you gathered is gone. What you made stays with you.
 func _fall() -> void:
 	falls += 1
-	you.pack.fill(0)
+	you.pack.drop_gathered()
 	you.rest = 0.0
 	if following:
 		following = false
 		lost.pos = hideout
 		lost.doing = Doing.SITTING
 	_go_to_bed()
-	told.emit("The dark caught you. You come round at home, your pack empty.")
+	told.emit("The dark caught you. You come round at home without what you gathered.")
 
 
 func _nearest_light(at: Vector2) -> Vector3:

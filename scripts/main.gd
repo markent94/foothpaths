@@ -1,5 +1,5 @@
 extends Node
-## Glue between the valley's rules and the screen: reads the keys, keeps time and owns what is being placed.
+## Glue between the valley's rules and the screen: reads the keys and the mouse wheel, and keeps time.
 
 const STEP := 1.0 / 30.0
 const SLEEP_RUSH := 24.0  # how much faster time goes by while you sleep
@@ -11,7 +11,6 @@ const MOVES := {
 var _world := World.new(randi())
 var _valley := Valley.new(_world)
 var _hud := Hud.new(_world)
-var _placing := -1  # the World.Make being placed, or -1
 var _paused := false
 var _backlog := 0.0  # time still owed while you sleep
 
@@ -21,7 +20,8 @@ func _ready() -> void:
 	var front := CanvasLayer.new()
 	front.add_child(_hud)
 	add_child(front)
-	_hud.make_chosen.connect(_on_make_chosen)
+	_world.bench_used.connect(_hud.bench.show)
+	_hud.bench.chosen.connect(_on_chosen)
 
 
 func _process(delta: float) -> void:
@@ -30,11 +30,10 @@ func _process(delta: float) -> void:
 		if Input.is_physical_key_pressed(key):
 			_world.heading += MOVES[key]
 	_world.heading = _world.heading.limit_length()
-	_world.using = _placing < 0 and Input.is_physical_key_pressed(KEY_E)
-	if not _paused:
+	_world.using = Input.is_physical_key_pressed(KEY_E)
+	if not _paused and not _hud.bench.visible:
 		_run(delta)
-	_valley.overlay.placing = _placing
-	_hud.show_state(_placing, _paused, delta)
+	_hud.show_state(_paused, delta)
 
 
 func _run(delta: float) -> void:
@@ -48,47 +47,39 @@ func _run(delta: float) -> void:
 			_world.step(STEP)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
+	var wheel := event as InputEventMouseButton
+	if wheel != null and wheel.pressed:
+		if wheel.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_world.hand = posmod(_world.hand - 1, World.SLOTS)
+		elif wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_world.hand = posmod(_world.hand + 1, World.SLOTS)
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	match key.physical_keycode:
-		KEY_E:
-			if _placing < 0:
-				_world.use()
-			elif _world.build(_placing):
-				_placing = -1
-		KEY_Q:
-			_world.offered += 1
-		KEY_ESCAPE:
-			if _placing >= 0:
-				_placing = -1
-			else:
-				_paused = not _paused
-		_:
-			var slot := key.physical_keycode - KEY_1
-			if World.Make.values().has(slot):
-				_on_make_chosen(slot)
+	if _hud.bench.visible:
+		_press_at_bench(key.physical_keycode)
+	elif key.physical_keycode == KEY_E and not _paused:
+		_world.use()
+	elif key.physical_keycode == KEY_ESCAPE:
+		_paused = not _paused
+	elif key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + World.SLOTS:
+		_world.hand = key.physical_keycode - KEY_1
 
 
-func _on_make_chosen(make: int) -> void:
-	if _placing == make:
-		_placing = -1
-	elif _world.you.doing == World.Doing.ASLEEP:
+# Number keys pick something to make. Closing the list, or walking off, lets time go on.
+func _press_at_bench(key: Key) -> void:
+	var number := key - KEY_1
+	if number >= 0 and number < World.COSTS.size():
+		_on_chosen(World.COSTS.keys()[number])
+	elif key in [KEY_E, KEY_ESCAPE] or MOVES.has(key):
+		_hud.bench.hide()
+
+
+func _on_chosen(item: int) -> void:
+	var problem := _world.why_not(item)
+	if problem != "":
+		_world.told.emit(problem)
 		return
-	elif not _world.can_make(make):
-		_world.told.emit(_why_not(make))
-	elif World.is_building(make):
-		_placing = make
-	else:
-		_placing = -1
-		_world.craft(make)
-
-
-func _why_not(make: int) -> String:
-	if make == World.Make.LANTERN and _world.lantern:
-		return "You have a lantern already."
-	var needs := PackedStringArray()
-	for item: int in World.COSTS[make]:
-		needs.append("%d %s" % [World.COSTS[make][item], World.ITEM_NAMES[item]])
-	return "%s: you need %s." % [World.MAKE_NAMES[make], " and ".join(needs)]
+	_world.craft(item)
+	_hud.bench.hide()

@@ -1,0 +1,73 @@
+class_name Workbench
+extends PanelContainer
+## The list of what you can make, open while you stand at the workbench. Time waits while it is.
+
+signal chosen(item: int)
+
+
+## One thing on the list: its key, what it is for and what it takes.
+class Recipe:
+	extends Control
+
+	signal picked
+
+	const SIZE := Vector2(560, 50)
+
+	var item: int
+	var _number: int
+	var _world: World
+	var _hovered := false
+
+	func _init(which: int, number: int, world: World) -> void:
+		item = which
+		_number = number
+		_world = world
+		custom_minimum_size = SIZE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		mouse_entered.connect(func() -> void: _hovered = true)
+		mouse_exited.connect(func() -> void: _hovered = false)
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			picked.emit()
+
+	func _draw() -> void:
+		var possible := _world.why_not(item) == ""
+		var ink := Look.CREAM if possible else Look.CREAM_DIM
+		draw_style_box(Look.flat(Look.SIGN_RAISED if possible else Look.SIGN, Look.BLAZE if _hovered else Look.SIGN_DEEP, 8), Rect2(Vector2.ZERO, SIZE))
+		draw_style_box(Look.flat(Look.CREAM if possible else Look.CREAM_DIM, Color.TRANSPARENT, 4), Rect2(10, 14, 22, 22))
+		draw_string(Look.bold(), Vector2(10, 30), str(_number), HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
+		Icons.item(self, item, Vector2(44, 9), 32.0)
+		draw_string(Look.bold(), Vector2(88, 21), World.ITEM_NAMES[item].capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		draw_string(Look.regular(), Vector2(88, 40), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
+		var cost: Dictionary = World.COSTS[item]
+		var x := SIZE.x - cost.size() * 50.0
+		for material: int in cost:
+			Icons.item(self, material, Vector2(x, 7), 18.0)
+			draw_string(Look.bold(), Vector2(x + 21.0, 22), str(cost[material]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if _world.have(material) >= cost[material] else Look.ALERT)
+			x += 50.0
+
+
+func _init(world: World) -> void:
+	visible = false
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 5)
+	add_child(lines)
+	var title := Label.new()
+	title.text = "What will you make?"
+	title.add_theme_font_override("font", Look.bold())
+	title.add_theme_font_size_override("font_size", 20)
+	lines.add_child(title)
+	for item: int in World.COSTS:
+		var recipe := Recipe.new(item, lines.get_child_count(), world)
+		recipe.picked.connect(func() -> void: chosen.emit(item))
+		lines.add_child(recipe)
+	var foot := Label.new()
+	foot.text = "It uses what is in your pack and your stores. Esc or E closes this."
+	foot.add_theme_font_size_override("font_size", 13)
+	foot.add_theme_color_override("font_color", Look.CREAM_DIM)
+	lines.add_child(foot)

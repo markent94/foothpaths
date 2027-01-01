@@ -1,61 +1,43 @@
 class_name Hud
 extends Control
-## What you keep an eye on: the time of day, what to do next, how you are, what you carry and what you can make.
-
-signal make_chosen(make: int)
+## What you keep an eye on: the time of day, what to do next, how you are, what is in your pack and your stores.
 
 const NEWS_SECONDS := 4.5
-const WHAT_FOR := {
-	World.Make.FIRE: "Keeps murks away at night, and strangers can find you by it.",
-	World.Make.LANTERN: "Lights the dark around you for a while. It fills up again beside a fire.",
-	World.Make.AXE: "Give it to someone and they chop wood from then on.",
-	World.Make.BASKET: "Give it to someone and they pick berries from then on.",
-	World.Make.BUCKET: "Give it to someone and they draw water from then on.",
-	World.Make.PICK: "Give it to someone and they break stone from then on.",
-	World.Make.HOUSE: "A room and a bed for one of your people.",
-}
+const HELD_SECONDS := 4.0  # how long it says what you took in your hand
 
 
-## One button of the row along the bottom.
+## One slot of your pack, in the row along the bottom. The one in your hand has a bright frame.
 class Slot:
 	extends Control
 
-	signal chosen
+	const SIZE := Vector2(62, 62)
 
-	const SIZE := Vector2(78, 84)
+	var _index: int
+	var _world: World
 
-	var make: int
-	var world: World
-	var held := false  # being placed right now
-
-	func _init(which: int, of: World) -> void:
-		make = which
-		world = of
+	func _init(index: int, world: World) -> void:
+		_index = index
+		_world = world
 		custom_minimum_size = SIZE
-		tooltip_text = "%s. %s" % [World.MAKE_NAMES[which], WHAT_FOR[which]]
+		mouse_filter = Control.MOUSE_FILTER_PASS
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	func _gui_input(event: InputEvent) -> void:
 		var click := event as InputEventMouseButton
 		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
-			chosen.emit()
+			_world.hand = _index
 
 	func _draw() -> void:
-		var possible := world.can_make(make)
-		var owned := make == World.Make.LANTERN and world.lantern
-		draw_style_box(Look.flat(Color(Look.SIGN_RAISED if possible else Look.SIGN, 0.96), Look.BLAZE if held or possible else Look.SIGN_DEEP, 8), Rect2(Vector2.ZERO, SIZE))
-		draw_string(Look.bold(), Vector2(7, 17), str(make + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
-		Icons.make(self, make, Vector2(25, 6), 30.0)
-		draw_string(Look.bold(), Vector2(0, 52), World.MAKE_NAMES[make], HORIZONTAL_ALIGNMENT_CENTER, SIZE.x, 13, Look.CREAM)
-		if owned:
-			draw_string(Look.regular(), Vector2(0, 73), "You have it", HORIZONTAL_ALIGNMENT_CENTER, SIZE.x, 12, Look.CREAM_DIM)
+		var held := _world.hand == _index
+		var inside := _world.you.pack.slots[_index]
+		draw_style_box(Look.flat(Color(Look.SIGN_RAISED if held else Look.SIGN, 0.96), Look.BLAZE if held else Look.SIGN_DEEP, 8), Rect2(Vector2.ZERO, SIZE))
+		draw_string(Look.bold(), Vector2(7, 17), str(_index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM if held else Look.CREAM_DIM)
+		if inside == World.Pack.EMPTY:
 			return
-		var cost: Dictionary = World.COSTS[make]
-		var x := SIZE.x * 0.5 - cost.size() * 17.0
-		for item: int in cost:
-			Icons.item(self, item, Vector2(x, 60), 15.0)
-			draw_string(Look.bold(), Vector2(x + 16.0, 73), str(cost[item]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM if world.have(item) >= cost[item] else Look.ALERT)
-			x += 34.0
+		Icons.item(self, inside.x, Vector2(15, 14), 34.0)
+		if inside.x in World.MATERIALS:
+			draw_string_outline(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, 5, Look.SIGN_DEEP)
+			draw_string(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, Look.CREAM)
 
 
 ## A row of items with how many there are of each.
@@ -74,23 +56,7 @@ class Tally:
 			draw_string(Look.bold(), Vector2(item * 46.0 + 21.0, 16.0), str(counts[item]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if counts[item] > 0 else Look.CREAM_DIM)
 
 
-## The tools in your pack, the one you would hand over first in a frame.
-class Toolbelt:
-	extends Control
-
-	var world: World
-
-	func _init(of: World) -> void:
-		world = of
-		custom_minimum_size = Vector2(184, 30)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		for i in world.tools.size():
-			if i == world.offered % world.tools.size():
-				draw_style_box(Look.flat(Look.SIGN_RAISED, Look.BLAZE, 5), Rect2(i * 34.0, 0.0, 30.0, 30.0))
-			Icons.tool(self, world.tools[i], Vector2(i * 34.0 + 4.0, 4.0), 22.0)
-
+var bench: Workbench
 
 var _world: World
 var _clock := _label("", 20, true)
@@ -100,12 +66,12 @@ var _next_title := _label("", 18, true)
 var _next_text := _label("", 15, false)
 var _bars := {}  # name -> ProgressBar
 var _lantern_row: Control
-var _pack_title := _label("", 14, true)
-var _pack := Tally.new()
 var _store := Tally.new()
-var _belt: Toolbelt
-var _belt_hint := _label("", 13, false)
 var _slots: Array[Slot] = []
+var _held := _label("", 15, false)
+var _held_box := PanelContainer.new()
+var _held_item := -1
+var _held_left := 0.0
 var _news := _label("", 22, true)
 var _news_box := PanelContainer.new()
 var _news_left := 0.0
@@ -143,26 +109,35 @@ func _init(world: World) -> void:
 		_lantern_row = both
 
 	var things := _card(_corner(Control.PRESET_BOTTOM_RIGHT), 204.0)
-	_belt = Toolbelt.new(world)
-	for part: Control in [_belt_hint, _belt, _pack_title, _pack, _label("Stores at home", 14, true), _store]:
-		things.add_child(part)
+	things.add_child(_label("Stores at home", 14, true))
+	things.add_child(_store)
 
 	var middle := _corner(Control.PRESET_CENTER_BOTTOM)
+	_held_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_held_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_held_box.add_child(_held)
+	middle.add_child(_held_box)
 	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 6)
 	middle.add_child(row)
-	for make: int in World.Make.values():
-		var slot := Slot.new(make, world)
-		slot.chosen.connect(func() -> void: make_chosen.emit(make))
-		_slots.append(slot)
-		row.add_child(slot)
+	for index in World.SLOTS:
+		_slots.append(Slot.new(index, world))
+		row.add_child(_slots[-1])
+
+	bench = Workbench.new(world)
+	var over := CenterContainer.new()
+	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	over.add_child(bench)
+	add_child(over)
+	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_news_box.add_child(_news)
 	_news_box.visible = false
 	_corner(Control.PRESET_CENTER_TOP).add_child(_news_box)
 
 
-func show_state(placing: int, paused: bool, delta: float) -> void:
+func show_state(paused: bool, delta: float) -> void:
 	var dark := _world.phase() == World.Phase.NIGHT
 	_clock.text = "Paused" if paused else "Day %d" % _world.day()
 	_dark_in.text = "%s in %s" % ["Morning" if dark else "Dark", Look.clock(_world.phase_left())]
@@ -174,18 +149,18 @@ func show_state(placing: int, paused: bool, delta: float) -> void:
 	_bars["Water"].value = _world.you.needs[World.Item.WATER]
 	_bars["Rest"].value = _world.you.rest
 	_bars["Lantern"].value = _world.oil
-	_lantern_row.visible = _world.lantern
-	_pack_title.text = "Your pack, %d of %d" % [_world.you.carried(), _world.you.room]
-	_pack.counts = _world.you.pack
+	_lantern_row.visible = _world.has_lantern()
 	_store.counts = _world.store
-	_belt.visible = not _world.tools.is_empty()
-	_belt_hint.visible = _belt.visible
-	_belt_hint.text = "To give away" if _world.tools.size() < 2 else "To give away, Q switches"
-	for part: Control in [_pack, _store, _belt]:
-		part.queue_redraw()
+	_store.queue_redraw()
 	for slot in _slots:
-		slot.held = placing == slot.make
 		slot.queue_redraw()
+	_held_left -= delta
+	if _world.held() != _held_item:
+		_held_item = _world.held()
+		_held_left = HELD_SECONDS
+		if _held_item >= 0:
+			_held.text = "%s. %s" % [World.ITEM_NAMES[_held_item].capitalize(), Hints.ABOUT[_held_item]]
+	_held_box.visible = _held_item >= 0 and _held_left > 0.0 and not bench.visible
 	_news_left -= delta
 	_news_box.visible = _news_left > 0.0
 

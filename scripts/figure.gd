@@ -46,7 +46,7 @@ func _draw() -> void:
 		var shoulder := hip + Vector2(arm * 0.17, -0.28)
 		var hand := shoulder + Vector2(arm * 0.06 - side * swing * arm * 0.1, 0.25)
 		if working and arm == (side if side != 0.0 else 1.0):
-			hand = shoulder + Vector2(arm * 0.16, 0.1)
+			hand = shoulder + Vector2(arm * 0.16, 0.1 - sin(_who.work * PI) * 0.12)
 		line(shoulder, hand, Look.INK, 0.14)
 		line(shoulder, hand, coat.darkened(0.12), 0.09)
 		disc(hand, 0.05, Look.SKIN, Look.INK, 0.02)
@@ -54,12 +54,19 @@ func _draw() -> void:
 	_draw_head(hip + Vector2(side * 0.02, -0.54), side, from_behind)
 	if working and not from_behind:
 		_draw_tool(hip, side if side != 0.0 else 1.0)
-	elif _who.tool >= 0 and not sitting and not working:
-		Icons.tool(self, _who.tool, (hip + Vector2(0.1, -0.3)) * T, 0.42 * T)
+	elif _in_hand() >= 0 and not sitting and not working:
+		Icons.item(self, _in_hand(), (hip + Vector2(0.1, -0.3)) * T, 0.42 * T)
 	if _who != _world.you:
 		_draw_load(hip + Vector2(0.0, -0.98))
 	elif _world.lantern_light() > 0.0:
-		Icons.make(self, World.Make.LANTERN, (hip + Vector2(-0.44 if side < 0.0 else 0.12, -0.12)) * T, 0.34 * T)
+		Icons.item(self, World.Item.LANTERN, (hip + Vector2(-0.44, -0.12)) * T, 0.34 * T)
+
+
+# What they hold while they are not at work, as an Item, or -1. A lantern that is lit goes in your other hand.
+func _in_hand() -> int:
+	if _who != _world.you:
+		return World.TOOL_OF.get(_who.chore, -1)
+	return -1 if _world.held() == World.Item.LANTERN and _world.lantern_light() > 0.0 else _world.held()
 
 
 func _draw_head(at: Vector2, side: float, from_behind: bool) -> void:
@@ -82,32 +89,33 @@ func _draw_head(at: Vector2, side: float, from_behind: bool) -> void:
 
 
 func _draw_pack(hip: Vector2, side: float, from_behind: bool) -> void:
-	var full := 0.16 + 0.14 * _who.carried() / _who.room
+	var full := 0.16 + 0.14 * (1.0 - float(_who.pack.slots.count(World.Pack.EMPTY)) / World.SLOTS)
 	if from_behind:
 		box(hip.x - full * 0.65, hip.y - 0.1 - full, full * 1.3, full + 0.08, Look.LOG, Look.INK, 0.03)
 	elif side != 0.0:
 		box(hip.x - side * 0.2 - full * 0.4, hip.y - 0.12 - full, full * 0.8, full + 0.1, Look.LOG, Look.INK, 0.03)
 
 
-# The tool is raised slowly and brought down fast, landing just as the piece comes off.
+# The tool is raised slowly and brought down fast, landing just as the piece comes off. Without one you use your hands.
 func _draw_tool(hip: Vector2, side: float) -> void:
+	if _who.task < 0 or (_who == _world.you and _who.pack.count(World.TOOL_OF[_who.task]) == 0):
+		return
+	var tool: int = World.TOOL_OF[_who.task]
 	var hand := hip + Vector2(side * 0.3, -0.16)
-	if _who.task != World.Item.WOOD and _who.task != World.Item.STONE:
-		var dip := sin(_who.work * PI) * 0.1
-		if _who.task >= 0:
-			Icons.tool(self, _who.task, (hand + Vector2(-0.17, -0.05 + dip)) * T, 0.36 * T)
+	if tool == World.Item.BASKET or tool == World.Item.BUCKET:
+		Icons.item(self, tool, (hand + Vector2(-0.17, -0.05 + sin(_who.work * PI) * 0.1)) * T, 0.36 * T)
 		return
 	var w := _who.work
 	var angle := lerpf(0.9, -1.1, minf(1.0, w / 0.45)) if w < 0.78 else lerpf(-1.1, 0.9, (w - 0.78) / 0.22)
 	draw_set_transform(hand * T, angle * side, Vector2(side, 1.0))
-	Icons.tool(self, _who.task, Vector2(-0.16, -0.92) * 0.6 * T, 0.6 * T)
+	Icons.item(self, tool, Vector2(-0.16, -0.92) * 0.6 * T, 0.6 * T)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_load(at: Vector2) -> void:
 	var load: Array[int] = []
-	for item in _who.pack.size():
-		for n in _who.pack[item]:
-			load.append(item)
+	for slot in _who.pack.slots:
+		if slot != World.Pack.EMPTY:
+			load.append(slot.x)
 	for k in load.size():
 		Icons.item(self, load[k], at * T + Vector2((k - load.size() * 0.5) * ICON, -ICON), ICON)

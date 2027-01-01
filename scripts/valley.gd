@@ -8,6 +8,7 @@ const VEILED := 0.45  # how solid a tree looks while you are behind it
 const CHIPS := {
 	World.Kind.TREE: Look.CUT, World.Kind.ROCK: Look.ROCK_LIGHT, World.Kind.BUSH: Look.BUSH,
 	World.Kind.POND: Look.WATER_LIGHT, World.Kind.FIRE: Look.BLAZE, World.Kind.STORES: Look.CREAM_DIM,
+	World.Kind.BENCH: Look.CUT,
 }
 
 var overlay: Overlay
