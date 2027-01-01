@@ -2,8 +2,14 @@ class_name Person
 extends RefCounted
 ## Someone who lives in the valley: you, a helper, or whoever is lost.
 
+enum Cut { BUN, BRAIDS, LONG, CURLS, SHORT, TUFT, BEARD }
+
 var name: String
-var style: int  # which coat and hair they have
+var is_woman := true
+var cut: int = Cut.BUN
+var hair := 0  # this, skin and coat are places in the lists of colours in Look
+var skin := 0
+var coat := 0
 var pos: Vector2
 var face := Vector2.DOWN
 var doing: int = World.Doing.STANDING
@@ -21,6 +27,12 @@ var met := false  # have you two spoken yet
 var route := PackedVector2Array()  # the turns still ahead
 var route_to := Vector2.INF
 var route_layout := -1
+
+
+## Makes them look the way you do, as a woman or as a man.
+func be_you(woman: bool) -> void:
+	is_woman = woman
+	cut = Cut.BUN if woman else Cut.TUFT
 
 
 func bed() -> Vector2:

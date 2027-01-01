@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var parts := {
 		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "walking": _test_walking, "sleep": _test_sleep,
 		"stranger": _test_stranger, "helpers": _test_helpers, "building": _test_building,
-		"dark": _test_dark, "rescue": _test_rescue,
+		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk,
 		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
 	var wanted := OS.get_cmdline_user_args()
@@ -451,17 +451,17 @@ func _test_helpers() -> void:
 	_press_on(world, p)
 	_check("you do not give away what is not in your hand", p.chore < 0 and world.you.pack.count(Item.FOOD) == 1)
 	_hold(world, Item.AXE)
-	_check("the prompt names what you would give", world.prompt(p) == ["Give Bram the axe", true])
+	_check("the prompt names what you would give", world.prompt(p) == ["Give %s the axe" % p.name, true])
 	_press_on(world, p)
 	_check("they take what you hold", p.chore == Item.WOOD and world.you.pack.count(Item.BUCKET) == 1)
 	_advance(world, 5.0)
 	_hold(world, Item.BUCKET)
-	_check("the prompt says it is a swap", world.prompt(p) == ["Swap Bram's axe for the bucket", true])
+	_check("the prompt says it is a swap", world.prompt(p) == ["Swap %s's axe for the bucket" % p.name, true])
 	_press_on(world, p)
 	_check("a second tool is swapped for the first", p.chore == Item.WATER and world.held() == Item.AXE and world.you.pack.count(Item.BUCKET) == 0)
 	world.craft(Item.BUCKET)
 	_press_on(world, p)
-	_check("nobody takes a tool they have", world.held() == Item.BUCKET and world.prompt(p)[0] == "Talk to Bram")
+	_check("nobody takes a tool they have", world.held() == Item.BUCKET and world.prompt(p)[0] == "Talk to %s" % p.name)
 	_skip_to(world, World.DAY_SECONDS - 1.0)
 	_check("they come to the fire at dusk", _advance_until(world, func() -> bool: return p.doing == Doing.SITTING, 21.0))
 	_check("with empty hands", p.pack.gathered() == 0)
@@ -566,13 +566,44 @@ func _test_rescue() -> void:
 	_fire(world)
 	_walk(world, world.hideout, 1.0)
 	world.use()
+	var found := world.lost
 	_walk(world, Vector2(20.5, 21.5), 0.5)
-	_check("once home they are one of your people", world.helpers.size() == 1 and world.helpers[0].name == "Cleo")
+	_check("once home they are one of your people", world.helpers == [found] and world.lost == null)
 	_skip_to(world, World.DAY_SECONDS)
 	_sleep(world)
 	_check("a stranger still finds the fire", world.helpers.size() == 2)
-	_check("the two have different knacks", world.helpers[0].knack != world.helpers[1].knack)
 	_check("and different bedrolls", world.helpers[0].camp != world.helpers[1].camp)
+
+
+func _test_folk() -> void:
+	var names := {}
+	var looks := {}
+	var knacks := {}
+	var women := 0
+	var apart := true
+	for map_seed in 200:
+		var folk := Folk.new(RandomNumberGenerator.new())
+		folk._rng.seed = map_seed
+		var you := Person.new()
+		var two: Array[Person] = [folk.meet(Vector2.ZERO), folk.meet(Vector2.ZERO)]
+		for p in two:
+			names[p.name] = true
+			looks[[p.cut, p.hair, p.skin, p.coat]] = true
+			knacks[p.knack] = true
+			women += int(p.is_woman)
+			if p.coat == you.coat or not p.name in (Folk.WOMEN if p.is_woman else Folk.MEN):
+				apart = false
+		if two[0].name == two[1].name or two[0].coat == two[1].coat or two[0].knack == two[1].knack:
+			apart = false
+	print("   400 people: %d women, %d names, %d looks" % [women, names.size(), looks.size()])
+	_check("about as many women as men", women > 160 and women < 240)
+	_check("every name and every knack turns up", names.size() == Folk.WOMEN.size() + Folk.MEN.size() and knacks.size() == 4)
+	_check("people rarely look the same", looks.size() > 250)
+	_check("two people never share a name, a coat or a knack, nor wear your coat", apart)
+	var first := _new(5)
+	var again := _new(5)
+	var other := _new(6)
+	_check("another valley has other people", first.lost.name == again.lost.name and [first.lost.name, first.lost.cut] != [other.lost.name, other.lost.cut])
 
 
 func _test_month(map_seed: int) -> void:

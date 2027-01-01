@@ -6,7 +6,7 @@ const ICON := 11.0  # pixels, for what helpers carry
 
 var _who: Person
 var _world: World
-var _time := 0.0
+var _time := randf() * 9.0  # so that people do not all blink at once
 
 
 func _init(who: Person, world: World) -> void:
@@ -29,7 +29,7 @@ func _draw() -> void:
 	var side := signf(_who.face.x) if absf(_who.face.x) > 0.35 else 0.0
 	var from_behind := side == 0.0 and _who.face.y < 0.0
 	var hip := Vector2(0.0, -0.3 + absf(swing) * -0.04 + (0.16 if sitting else 0.0))
-	var coat := Look.COATS[_who.style]
+	var coat := Look.COATS[_who.coat]
 
 	oval(Vector2(0.0, 0.0), Vector2(0.28, 0.11), Color(Look.INK, 0.28))
 	for foot: float in [-1.0, 1.0]:
@@ -39,7 +39,10 @@ func _draw() -> void:
 
 	if from_behind and working:
 		_draw_tool(hip, 1.0)
-	poly(PackedVector2Array([hip + Vector2(-0.21, 0.08), hip + Vector2(-0.16, -0.36), hip + Vector2(0.16, -0.36), hip + Vector2(0.21, 0.08)]), coat, Look.INK, 0.035)
+	var hem := Vector2(0.27, 0.14) if _who.is_woman else Vector2(0.19, 0.06)
+	var shoulders := 0.15 if _who.is_woman else 0.18
+	poly(PackedVector2Array([hip + Vector2(-hem.x, hem.y), hip + Vector2(-shoulders, -0.36), hip + Vector2(shoulders, -0.36), hip + hem]), coat, Look.INK, 0.035)
+	line(hip + Vector2(-0.17, -0.06), hip + Vector2(0.17, -0.06), coat.darkened(0.35), 0.05)
 	if _who == _world.you:
 		_draw_pack(hip, side, from_behind)
 	for arm: float in [-1.0, 1.0]:
@@ -49,9 +52,9 @@ func _draw() -> void:
 			hand = shoulder + Vector2(arm * 0.16, 0.1 - sin(_who.work * PI) * 0.12)
 		line(shoulder, hand, Look.INK, 0.14)
 		line(shoulder, hand, coat.darkened(0.12), 0.09)
-		disc(hand, 0.05, Look.SKIN, Look.INK, 0.02)
+		disc(hand, 0.05, Look.SKIN[_who.skin], Look.INK, 0.02)
 
-	_draw_head(hip + Vector2(side * 0.02, -0.54), side, from_behind)
+	draw_head(self, _who, hip + Vector2(side * 0.02, -0.54), side, from_behind, fposmod(_time * 0.3, 1.0) < 0.03)
 	if working and not from_behind:
 		_draw_tool(hip, side if side != 0.0 else 1.0)
 	elif _in_hand() >= 0 and not sitting and not working:
@@ -69,23 +72,53 @@ func _in_hand() -> int:
 	return -1 if _world.held() == World.Item.LANTERN and _world.lantern_light() > 0.0 else _world.held()
 
 
-func _draw_head(at: Vector2, side: float, from_behind: bool) -> void:
-	var hair := Look.HAIR[_who.style]
-	match _who.style:
-		0:
-			disc(at + Vector2(-side * 0.14, -0.2), 0.1, hair, Look.INK, 0.03)
-		2:
-			for curl: Vector2 in [Vector2(-0.17, 0.02), Vector2(0.17, 0.02), Vector2(-0.13, -0.14), Vector2(0.13, -0.14)]:
-				disc(at + curl, 0.1, hair, Look.INK, 0.03)
-	disc(at, 0.22, hair, Look.INK, 0.035)
+## Draws someone's head on any canvas: awake or asleep, and seen from the front, the side or behind.
+static func draw_head(on: Sketch, who: Person, at: Vector2, side: float, from_behind: bool, eyes_shut: bool) -> void:
+	var hair := Look.HAIR[who.hair]
+	var skin := Look.SKIN[who.skin]
+	match who.cut:
+		Person.Cut.BUN:
+			on.disc(at + Vector2(-side * 0.14, -0.2), 0.1, hair, Look.INK, 0.03)
+		Person.Cut.CURLS:
+			for curl: Vector2 in [Vector2(-0.17, 0.02), Vector2(0.17, 0.02), Vector2(-0.13, -0.14), Vector2(0.13, -0.14), Vector2(0.0, -0.19)]:
+				on.disc(at + curl, 0.1, hair, Look.INK, 0.03)
+		Person.Cut.BRAIDS:
+			for lock: float in [-1.0, 1.0]:
+				for bead in 3:
+					on.disc(at + Vector2(lock * (0.2 + bead * 0.015), 0.1 + bead * 0.085), 0.065 - bead * 0.008, hair, Look.INK, 0.025)
+		Person.Cut.LONG:
+			for lock: float in [-1.0, 1.0]:
+				on.line(at + Vector2(lock * 0.15, 0.0), at + Vector2(lock * 0.17, 0.27), Look.INK, 0.17)
+				on.line(at + Vector2(lock * 0.15, 0.0), at + Vector2(lock * 0.17, 0.25), hair, 0.11)
+		Person.Cut.TUFT:
+			for lock: Vector2 in [Vector2(-0.1, -0.16), Vector2(0.1, -0.17), Vector2(0.01, -0.2)]:
+				on.disc(at + lock + Vector2(side * 0.05, 0.0), 0.09, hair, Look.INK, 0.03)
+	if who.cut in [Person.Cut.SHORT, Person.Cut.TUFT, Person.Cut.BEARD]:
+		for ear: float in [-1.0, 1.0]:
+			on.disc(at + Vector2(ear * 0.21 - side * 0.04, 0.05), 0.05, skin, Look.INK, 0.025)
+	on.disc(at, 0.22, hair, Look.INK, 0.035)
 	if from_behind:
+		if who.cut == Person.Cut.LONG:
+			on.box(at.x - 0.22, at.y, 0.44, 0.3, hair, Look.INK, 0.035)
+			on.disc(at, 0.2, hair)
 		return
 	var face := at + Vector2(side * 0.05, 0.045)
-	disc(face, 0.16, Look.SKIN)
-	if fposmod(_time * 0.3 + _who.style * 0.37, 1.0) < 0.03:
-		return  # a blink
+	if who.cut == Person.Cut.BEARD:
+		on.disc(face + Vector2(0.0, 0.08), 0.165, hair, Look.INK, 0.03)
+		on.disc(face + Vector2(0.0, -0.03), 0.17, hair)
+		on.disc(face + Vector2(0.0, -0.015), 0.135, skin)
+		on.line(face + Vector2(side * 0.05 - 0.055, 0.085), face + Vector2(side * 0.05 + 0.055, 0.085), hair, 0.05)
+	else:
+		on.disc(face, 0.16, skin)
+	if who.cut in [Person.Cut.SHORT, Person.Cut.TUFT]:  # a fringe, combed to one side
+		on.disc(at + Vector2(-0.06, -0.09), 0.1, hair)
+		on.disc(at + Vector2(0.05, -0.11), 0.08, hair)
 	for eye: float in [-0.06, 0.06]:
-		disc(face + Vector2(eye + side * 0.05, 0.01), 0.026, Look.INK)
+		var pupil := face + Vector2(eye + side * 0.05, 0.01)
+		if eyes_shut:
+			on.line(pupil + Vector2(-0.03, 0.0), pupil + Vector2(0.03, 0.0), Look.INK, 0.025)
+		else:
+			on.disc(pupil, 0.026, Look.INK)
 
 
 func _draw_pack(hip: Vector2, side: float, from_behind: bool) -> void:

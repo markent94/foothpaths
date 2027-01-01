@@ -80,7 +80,7 @@ func _draw_murk(m: Murks.Murk) -> void:
 
 func _draw_snore(p: Person) -> void:
 	for k in 2:
-		var rise := fposmod(_time * 0.35 + k * 0.5 + p.style * 0.23, 1.0)
+		var rise := fposmod(_time * 0.35 + k * 0.5 + p.coat * 0.23, 1.0)
 		var at := p.bed() + Vector2(0.2 + rise * 0.3, -0.7 - rise * 0.7)
 		draw_string(Look.bold(), at * T, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(16 + rise * 6.0), Color(Look.CREAM, sin(rise * PI)))
 

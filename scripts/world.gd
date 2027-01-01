@@ -14,7 +14,8 @@ extends RefCounted
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
 ## burns. Without light they catch you, and you come round at home without what you gathered.
 ##
-## Murks, Ways (getting around) and Planting (laying out the map) hold the rest of the rules.
+## Murks, Folk (who turns up), Ways (getting around) and Planting (laying out the map) hold the rest of
+## the rules.
 ##
 ## Distances are in tiles and times in seconds.
 
@@ -96,8 +97,6 @@ const REFILL_SECONDS := 4.0
 const CALL_EVERY := 6.0  # how often the lost one calls out
 const CALL_CARRIES := 32.0
 
-const NAMES: Array[String] = ["Ada", "Bram", "Cleo"]
-
 # What people say, by the item they have a knack for.
 const PASTS := {
 	Item.FOOD: "I grew up picking berries. Give me a basket and I'll keep us fed.",
@@ -139,15 +138,14 @@ var _busy_with: Thing  # what you are working on while the use key is down
 var _welcomed := false
 var _call_in := 2.0
 var _crumbs := PackedVector2Array()  # your steps, for whoever follows you
-var _knacks: Array[int] = []
+var _folk: Folk
 var _rng := RandomNumberGenerator.new()
 
 
 func _init(map_seed: int) -> void:
 	_rng.seed = map_seed
 	murks = Murks.new(_rng)
-	for item in MATERIALS:
-		_knacks.insert(_rng.randi_range(0, _knacks.size()), item)
+	_folk = Folk.new(_rng)
 
 	var home := _raise_house(Vector2i(11, 15))
 	stores = add(Kind.STORES, Vector2i(18, 19))
@@ -156,12 +154,12 @@ func _init(map_seed: int) -> void:
 	Planting.meadow(self, _rng)
 	Planting.road(ways, home)
 
-	you = _person(0, Vector2(13.5, 20.5))
+	you = Person.new()
+	you.pos = Vector2(13.5, 20.5)
 	you.pack = Pack.new(SLOTS, STACK)
 	you.home = home
 	home.owner = you
-	lost = _person(2, hideout)
-	lost.knack = _knacks.pop_back()
+	lost = _folk.meet(hideout)
 	lost.doing = Doing.SITTING
 	lights = _find_lights()
 
@@ -646,9 +644,7 @@ func _step_newcomer() -> void:
 	if fire == null or fire.glow < 0.5:
 		return
 	_welcomed = true
-	var p := _person(1, Vector2(0.5, ROAD_Y + 0.5))
-	p.knack = _knacks.pop_back()
-	_settle_in(p)
+	_settle_in(_folk.meet(Vector2(0.5, ROAD_Y + 0.5)))
 	told.emit("Someone has seen your fire.")
 
 
@@ -691,7 +687,7 @@ func _seat(p: Person) -> Vector2:
 	var fire := _home_fire()
 	var around := fire if fire != null else stores
 	for k in 8:
-		var at := around.centre() + Vector2.from_angle(p.style * 2.1 + k * TAU / 8.0) * 1.3
+		var at := around.centre() + Vector2.from_angle(helpers.find(p) * 2.1 + k * TAU / 8.0) * 1.3
 		if not ways.is_solid(Vector2i(at.floor())):
 			return at
 	return p.bedside()
@@ -832,7 +828,7 @@ func fall() -> void:
 		lost.pos = hideout
 		lost.doing = Doing.SITTING
 	_go_to_bed()
-	told.emit("The dark caught you. You come round at home without what you gathered.")
+	told.emit("The dark caught you. You lost what you gathered.")
 
 
 # ---- what stands in the valley ----
@@ -860,11 +856,3 @@ func _raise_house(tile: Vector2i) -> House:
 		add(Kind.WALL, wall).blocks = house.blocks(wall)
 	raised.emit(house)
 	return house
-
-
-func _person(style: int, at: Vector2) -> Person:
-	var p := Person.new()
-	p.name = NAMES[style]
-	p.style = style
-	p.pos = at
-	return p

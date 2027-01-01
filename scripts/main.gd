@@ -11,6 +11,7 @@ const MOVES := {
 var _world := World.new(randi())
 var _valley := Valley.new(_world)
 var _hud := Hud.new(_world)
+var _start := Start.new(_world)
 var _paused := false
 var _backlog := 0.0  # time still owed while you sleep
 
@@ -19,7 +20,10 @@ func _ready() -> void:
 	add_child(_valley)
 	var front := CanvasLayer.new()
 	front.add_child(_hud)
+	front.add_child(_start)
 	add_child(front)
+	_hud.hide()
+	_start.chosen.connect(_on_start)
 	_world.bench_used.connect(_hud.bench.show)
 	_hud.bench.chosen.connect(_on_chosen)
 
@@ -31,7 +35,7 @@ func _process(delta: float) -> void:
 			_world.heading += MOVES[key]
 	_world.heading = _world.heading.limit_length()
 	_world.using = Input.is_physical_key_pressed(KEY_E)
-	if not _paused and not _hud.bench.visible:
+	if not _paused and not _hud.bench.visible and not _start.visible:
 		_run(delta)
 	_hud.show_state(_paused, delta)
 
@@ -57,7 +61,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	if _hud.bench.visible:
+	if _start.visible:
+		_start.press(key.physical_keycode)
+	elif _hud.bench.visible:
 		_press_at_bench(key.physical_keycode)
 	elif key.physical_keycode == KEY_E and not _paused:
 		_world.use()
@@ -65,6 +71,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_paused = not _paused
 	elif key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + World.SLOTS:
 		_world.hand = key.physical_keycode - KEY_1
+
+
+func _on_start(woman: bool) -> void:
+	_world.you.be_you(woman)
+	_start.hide()
+	_hud.show()
 
 
 # Number keys pick something to make. Closing the list, or walking off, lets time go on.

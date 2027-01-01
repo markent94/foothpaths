@@ -53,11 +53,8 @@ func _draw_bed(at: Vector2, sleeper: Person, framed: bool) -> void:
 	box(at.x - half, at.y - 0.7, half * 2.0, 1.48, Look.CREAM if framed else Look.TIMBER, Look.INK, 0.03)
 	box(at.x - half * 0.7, at.y - 0.64, half * 1.4, 0.34, Color.WHITE, Look.CREAM_DIM, 0.03)
 	if asleep:
-		disc(at + Vector2(0.0, -0.44), 0.2, Look.HAIR[sleeper.style])
-		disc(at + Vector2(0.0, -0.39), 0.155, Look.SKIN)
-		for side: float in [-0.06, 0.06]:
-			line(at + Vector2(side - 0.03, -0.38), at + Vector2(side + 0.03, -0.38), Look.INK, 0.025)
+		Figure.draw_head(self, sleeper, at + Vector2(0.0, -0.42), 0.0, false, true)
 	var fold := at.y + (-0.22 + sin(_time * 1.8) * 0.02 if asleep else 0.16)
-	var blanket := Look.CREAM_DIM if sleeper == null else Look.COATS[sleeper.style]
+	var blanket := Look.CREAM_DIM if sleeper == null else Look.COATS[sleeper.coat]
 	box(at.x - half - 0.02, fold, half * 2.0 + 0.04, at.y + 0.78 - fold, blanket, Look.INK, 0.03)
 	box(at.x - half - 0.02, fold, half * 2.0 + 0.04, 0.14, blanket.lerp(Color.WHITE, 0.5), Look.INK, 0.03)
