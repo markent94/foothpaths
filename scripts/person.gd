@@ -25,6 +25,12 @@ var home: House
 var camp := Vector2.ZERO  # without a house: where their bedroll lies
 var goal: Thing  # what they are on their way to gather from
 var met := false  # have you two spoken yet
+var loves := -1  # the pastime they like most, as a World.Kind
+var has_told := false  # do you know which
+var settled := false  # have you two sat down at it together
+var joy := 0.0  # 0..1: how good their last evening was
+var spot: Thing  # the pastime they sit at, or are on their way to
+var chair := 0  # and which of its seats they have
 var route := PackedVector2Array()  # the turns still ahead
 var route_to := Vector2.INF
 var route_layout := -1

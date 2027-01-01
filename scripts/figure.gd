@@ -23,7 +23,8 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var walking := _who.doing == World.Doing.WALKING
-	var sitting := _who.doing == World.Doing.SITTING
+	var playing := _who.doing == World.Doing.PLAYING
+	var sitting := playing or _who.doing == World.Doing.SITTING
 	var working := _who.doing == World.Doing.WORKING
 	var swing := sin(_time * 12.0) if walking else 0.0
 	var side := signf(_who.face.x) if absf(_who.face.x) > 0.35 else 0.0
@@ -50,6 +51,8 @@ func _draw() -> void:
 		var hand := shoulder + Vector2(arm * 0.06 - side * swing * arm * 0.1, 0.25)
 		if working and arm == (side if side != 0.0 else 1.0):
 			hand = shoulder + Vector2(arm * 0.16, 0.1 - sin(_who.work * PI) * 0.12)
+		if playing:
+			hand = shoulder + Vector2(arm * 0.04 + side * 0.14, 0.17 - maxf(0.0, sin(_time * 7.0 + arm * PI * 0.5)) * 0.14)
 		line(shoulder, hand, Look.INK, 0.14)
 		line(shoulder, hand, coat.darkened(0.12), 0.09)
 		disc(hand, 0.05, Look.SKIN[_who.skin], Look.INK, 0.02)

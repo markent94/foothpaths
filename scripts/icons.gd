@@ -69,6 +69,25 @@ static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 			_shape(on, _points(at, u, [0.18, 0.46, 0.82, 0.46, 0.82, 0.9, 0.18, 0.9]), Look.LOG)
 			_shape(on, _points(at, u, [0.06, 0.48, 0.5, 0.1, 0.94, 0.48]), Look.RUG)
 			on.draw_rect(Rect2(at + Vector2(0.42, 0.6) * u, Vector2(0.18, 0.3) * u), EDGE)
+		World.Item.GAMES:
+			_shape(on, _points(at, u, [0.1, 0.12, 0.9, 0.12, 0.9, 0.88, 0.1, 0.88]), Look.CREAM)
+			for k in 9:
+				if k % 2 == 0:
+					@warning_ignore("integer_division")
+					on.draw_rect(Rect2(at + Vector2(0.14 + k % 3 * 0.24, 0.16 + k / 3 * 0.23) * u, Vector2(0.24, 0.23) * u), Look.BARK)
+			on.draw_circle(at + Vector2(0.5, 0.275) * u, 0.1 * u, Look.RUG)
+			on.draw_circle(at + Vector2(0.74, 0.5) * u, 0.1 * u, EDGE)
+		World.Item.DRUM:
+			_shape(on, _points(at, u, [0.14, 0.28, 0.24, 0.84, 0.5, 0.92, 0.76, 0.84, 0.86, 0.28]), Look.RUG)
+			for x: float in [0.2, 0.5]:
+				on.draw_polyline(_points(at, u, [x, 0.4, x + 0.15, 0.8, x + 0.3, 0.4]), Look.CREAM, 1.0, true)
+			_shape(on, _points(at, u, [0.1, 0.28, 0.26, 0.14, 0.5, 0.1, 0.74, 0.14, 0.9, 0.28, 0.74, 0.4, 0.5, 0.44, 0.26, 0.4]), Look.CREAM)
+		World.Item.FLOWERS:
+			on.draw_line(at + Vector2(0.5, 0.45) * u, at + Vector2(0.5, 0.95) * u, Color("7fbf6a"), 0.08 * u, true)
+			on.draw_circle(at + Vector2(0.64, 0.74) * u, 0.1 * u, Color("7fbf6a"))
+			for k in 5:
+				on.draw_circle(at + (Vector2(0.5, 0.36) + Vector2.from_angle(k * TAU / 5.0 - PI * 0.5) * 0.2) * u, 0.15 * u, Look.COATS[5])
+			on.draw_circle(at + Vector2(0.5, 0.36) * u, 0.12 * u, Look.BLAZE)
 
 
 static func _handle(on: CanvasItem, at: Vector2, u: float) -> void:

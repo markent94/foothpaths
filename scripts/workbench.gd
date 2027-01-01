@@ -11,16 +11,16 @@ class Recipe:
 
 	signal picked
 
-	const SIZE := Vector2(560, 50)
+	const SIZE := Vector2(560, 44)
 
 	var item: int
-	var _number: int
+	var _key: String
 	var _world: World
 	var _hovered := false
 
 	func _init(which: int, number: int, world: World) -> void:
 		item = which
-		_number = number
+		_key = str(number % 10)  # the tenth has the key 0
 		_world = world
 		custom_minimum_size = SIZE
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -39,16 +39,16 @@ class Recipe:
 		var possible := _world.why_not(item) == ""
 		var ink := Look.CREAM if possible else Look.CREAM_DIM
 		draw_style_box(Look.flat(Look.SIGN_RAISED if possible else Look.SIGN, Look.BLAZE if _hovered else Look.SIGN_DEEP, 8), Rect2(Vector2.ZERO, SIZE))
-		draw_style_box(Look.flat(Look.CREAM if possible else Look.CREAM_DIM, Color.TRANSPARENT, 4), Rect2(10, 14, 22, 22))
-		draw_string(Look.bold(), Vector2(10, 30), str(_number), HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
-		Icons.item(self, item, Vector2(44, 9), 32.0)
-		draw_string(Look.bold(), Vector2(88, 21), World.ITEM_NAMES[item].capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
-		draw_string(Look.regular(), Vector2(88, 40), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
+		draw_style_box(Look.flat(Look.CREAM if possible else Look.CREAM_DIM, Color.TRANSPARENT, 4), Rect2(10, 11, 22, 22))
+		draw_string(Look.bold(), Vector2(10, 27), _key, HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
+		Icons.item(self, item, Vector2(44, 6), 32.0)
+		draw_string(Look.bold(), Vector2(88, 19), World.ITEM_NAMES[item].capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		draw_string(Look.regular(), Vector2(88, 36), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
 		var cost: Dictionary = World.COSTS[item]
 		var x := SIZE.x - cost.size() * 50.0
 		for material: int in cost:
-			Icons.item(self, material, Vector2(x, 7), 18.0)
-			draw_string(Look.bold(), Vector2(x + 21.0, 22), str(cost[material]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if _world.have(material) >= cost[material] else Look.ALERT)
+			Icons.item(self, material, Vector2(x, 5), 18.0)
+			draw_string(Look.bold(), Vector2(x + 21.0, 20), str(cost[material]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if _world.have(material) >= cost[material] else Look.ALERT)
 			x += 50.0
 
 

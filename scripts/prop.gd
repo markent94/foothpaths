@@ -67,6 +67,12 @@ func _draw() -> void:
 			_draw_bench()
 		World.Kind.FIRE:
 			_draw_fire()
+		World.Kind.GAMES:
+			_draw_games()
+		World.Kind.DRUM:
+			_draw_drum()
+		World.Kind.FLOWERS:
+			_draw_flowers()
 
 
 func _shadow(radius: float) -> void:
@@ -133,6 +139,56 @@ func _draw_bench() -> void:
 	poly(PackedVector2Array([Vector2(-0.38, -0.34), Vector2(-0.28, -0.42), Vector2(-0.12, -0.28), Vector2(-0.2, -0.2)]), Look.STEEL, Look.INK, 0.025)
 	poly(PackedVector2Array([Vector2(0.0, -0.18), Vector2(0.36, -0.38), Vector2(0.42, -0.24), Vector2(0.04, -0.12)]), Look.STEEL, Look.INK, 0.025)
 	box(0.36, -0.4, 0.14, 0.2, Look.BARK, Look.INK, 0.025)
+
+
+# A low table with a checkerboard, a game half played, and a log to sit on at every side.
+func _draw_games() -> void:
+	_draw_stools()
+	_shadow(0.56)
+	for x: float in [-0.36, 0.26]:
+		box(x, -0.04, 0.1, 0.24, Look.LOG_DARK, Look.INK, 0.025)
+	box(-0.44, -0.46, 0.88, 0.44, Look.TIMBER, Look.INK)
+	box(-0.44, -0.02, 0.88, 0.1, Look.LOG, Look.INK)
+	box(-0.25, -0.43, 0.5, 0.38, Look.CREAM, Look.INK, 0.03)
+	for k in 20:
+		@warning_ignore("integer_division")
+		var row := k / 5
+		if (k % 5 + row) % 2 == 0:
+			box(-0.25 + k % 5 * 0.1, -0.43 + row * 0.095, 0.1, 0.095, Look.BARK)
+	for piece: Array in [[Vector2(-0.2, -0.38), Look.RUG], [Vector2(0.0, -0.29), Look.RUG], [Vector2(0.2, -0.19), Look.INK], [Vector2(-0.1, -0.1), Look.INK]]:
+		disc(piece[0], 0.045, piece[1])
+
+
+func _draw_drum() -> void:
+	_draw_stools()
+	_shadow(0.42)
+	poly(PackedVector2Array([Vector2(-0.32, -0.4), Vector2(-0.26, 0.14), Vector2(0.0, 0.2), Vector2(0.26, 0.14), Vector2(0.32, -0.4)]), Look.RUG, Look.INK)
+	for k in 4:
+		var x := -0.3 + k * 0.15
+		line(Vector2(x, -0.3), Vector2(x + 0.075, 0.12), Look.CREAM, 0.03)
+		line(Vector2(x + 0.075, 0.12), Vector2(x + 0.15, -0.3), Look.CREAM, 0.03)
+	oval(Vector2(0.0, -0.4), Vector2(0.36, 0.18), Look.INK)
+	oval(Vector2(0.0, -0.4), Vector2(0.32, 0.145), Look.CREAM)
+
+
+func _draw_flowers() -> void:
+	_shadow(0.58)
+	box(-0.48, -0.2, 0.96, 0.42, Look.BARK_DARK, Look.INK)
+	box(-0.48, 0.14, 0.96, 0.14, Look.LOG, Look.INK)
+	for k in 8:
+		var foot := Vector2(-0.38 + k * 0.108, -0.06 + (k % 2) * 0.14)
+		var head := foot + Vector2(0.0, -0.26 - 0.08 * sin(k * 2.3 + _vary * 6.0))
+		line(foot, head, Look.CANOPY_EDGE, 0.035)
+		disc(foot + Vector2(0.04, -0.07), 0.05, Look.BUSH)
+		for petal in 5:
+			disc(head + Vector2.from_angle(petal * TAU / 5.0) * 0.055, 0.045, Look.COATS[[1, 5, 4, 6][k % 4]])
+		disc(head, 0.035, Look.BLAZE)
+
+
+func _draw_stools() -> void:
+	for at in Evenings.SEATS:
+		box(at.x - 0.15, at.y - 0.1, 0.3, 0.16, Look.BARK, Look.BARK_DARK, 0.03)
+		oval(at + Vector2(0.0, -0.1), Vector2(0.16, 0.08), Look.CUT)
 
 
 func _draw_fire() -> void:

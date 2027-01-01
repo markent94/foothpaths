@@ -139,7 +139,7 @@ func _init(world: World) -> void:
 
 func show_state(paused: bool, delta: float) -> void:
 	var dark := _world.phase() == World.Phase.NIGHT
-	_clock.text = "Paused" if paused else "Day %d" % _world.day()
+	_clock.text = "Paused" if paused else "Day %d%s" % [_world.day(), ", evening" if _world.phase() == World.Phase.DUSK else ""]
 	_dark_in.text = "%s in %s" % ["Morning" if dark else "Dark", Look.clock(_world.phase_left())]
 	_sun.value = _world.phase_left() / (World.NIGHT_SECONDS if dark else World.DAY_SECONDS + World.DUSK_SECONDS)
 	var hint := Hints.next(_world)

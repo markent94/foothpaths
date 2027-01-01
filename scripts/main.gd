@@ -81,7 +81,7 @@ func _on_start(woman: bool) -> void:
 
 # Number keys pick something to make. Closing the list, or walking off, lets time go on.
 func _press_at_bench(key: Key) -> void:
-	var number := key - KEY_1
+	var number := 9 if key == KEY_0 else key - KEY_1
 	if number >= 0 and number < World.COSTS.size():
 		_on_chosen(World.COSTS.keys()[number])
 	elif key in [KEY_E, KEY_ESCAPE] or MOVES.has(key):

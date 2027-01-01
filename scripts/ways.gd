@@ -6,10 +6,11 @@ const SUB := 2  # trail cells per tile, each way
 const BODY := 0.28  # how wide a person is, as a radius
 const TRAIL_PACE := 0.3  # how much faster a fully worn trail is
 # How far things reach from the middle of their tile. Anything not listed fills its tile.
-const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5, World.Kind.FIRE: 0.36}
+const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5, World.Kind.FIRE: 0.36,
+	World.Kind.GAMES: 0.42, World.Kind.DRUM: 0.34, World.Kind.FLOWERS: 0.42}
 
 var trails := PackedFloat32Array()  # 0..1 per trail cell: how trodden the ground is
-var layout := 0  # changes whenever something new is in the way
+var layout := 0  # changes whenever something gets in the way or out of it
 
 var _things: Dictionary  # Vector2i -> Thing
 var _grid := AStarGrid2D.new()
@@ -27,6 +28,12 @@ func _init(things: Dictionary) -> void:
 ## From now on nobody can walk across this tile.
 func close(tile: Vector2i) -> void:
 	_grid.set_point_solid(tile)
+	layout += 1
+
+
+## Lets people walk across it again.
+func open(tile: Vector2i) -> void:
+	_grid.set_point_solid(tile, false)
 	layout += 1
 
 

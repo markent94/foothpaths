@@ -50,6 +50,7 @@ func _init(world: World) -> void:
 	for house in world.houses:
 		_wall_in(house)
 	world.added.connect(_stand)
+	world.removed.connect(_clear_away)
 	world.raised.connect(_wall_in)
 	world.struck.connect(_on_struck)
 	world.regrown.connect(func(thing: Thing) -> void: _props[thing].queue_redraw())
@@ -74,6 +75,11 @@ func _stand(thing: Thing) -> void:
 		return  # part of the ground, and of a house
 	_props[thing] = Prop.new(thing)
 	_standing.add_child(_props[thing])
+
+
+func _clear_away(thing: Thing) -> void:
+	_props[thing].queue_free()
+	_props.erase(thing)
 
 
 func _wall_in(house: House) -> void:

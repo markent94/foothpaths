@@ -29,6 +29,7 @@ func meet(at: Vector2) -> Person:
 	p.skin = _rng.randi_range(0, Look.SKIN.size() - 1)
 	p.coat = _take(_coats)
 	p.knack = _take(_knacks)
+	p.loves = _any(Evenings.KINDS.values())
 	return p
 
 

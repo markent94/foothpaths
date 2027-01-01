@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var parts := {
 		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "walking": _test_walking, "sleep": _test_sleep,
 		"stranger": _test_stranger, "helpers": _test_helpers, "building": _test_building,
-		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired,
+		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired, "evening": _test_evening,
 		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
 	var wanted := OS.get_cmdline_user_args()
@@ -179,9 +179,9 @@ func _with_helper(map_seed: int) -> World:
 	return world
 
 
-## Puts up the house you carry, near home.
-func _set_down_house(world: World) -> void:
-	_walk(world, Vector2(20.5, 26.5), 0.3)
+## Sets down the bundle in your hand near some place, on whichever side of you it fits.
+func _set_down(world: World, at: Vector2) -> void:
+	_walk(world, at, 0.3)
 	for facing: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
 		world.you.face = facing
 		if world.can_set_down():
@@ -419,7 +419,7 @@ func _test_stranger() -> void:
 	_check("they sit down by the fire before night", _advance_until(world, func() -> bool: return p.doing == Doing.SITTING, 20.0))
 	_check("inside its light", p.pos.distance_to(fire.centre()) < 2.0)
 	_check("they greet you", _advance_until(world, func() -> bool: return p.met, 5.0))
-	_check("they go to sleep at night", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0))
+	_check("they go to sleep at night", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, World.DUSK_SECONDS + 20.0))
 	_check("on a bedroll that even embers light", p.home == null and p.camp.distance_to(fire.centre()) < 3.5 and world.is_lit(p.camp))
 	_sleep(world)
 	_check("the fire lasts until morning", fire.stock >= 0 and world.falls == 0)
@@ -483,7 +483,7 @@ func _test_building() -> void:
 	_give(world, 24, 12)
 	world.craft(Item.HOUSE)
 	_check("you carry it off as a bundle", world.placing() == Item.HOUSE and world.houses.size() == 1)
-	_set_down_house(world)
+	_set_down(world, Vector2(20.5, 26.5))
 	_check("a house fits near home", world.houses.size() == 2 and world.placing() == -1)
 	_check("the camper moves in", p.home == world.houses[1])
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
@@ -494,12 +494,19 @@ func _test_building() -> void:
 
 
 func _test_dark() -> void:
-	var world := _new(1)
-	world.you.pack.add(Item.FOOD)
-	world.you.pack.add(Item.AXE)
-	world.you.pos = Vector2(45.5, 20.5)
-	_walk(world, world.hideout, 0.3, 40.0)
-	_check("without a lantern the woods catch you, even by day", world.falls == 1)
+	var caught := 0
+	var world: World
+	for map_seed in 10:
+		world = _new(map_seed)
+		world.you.pack.add(Item.FOOD)
+		world.you.pack.add(Item.AXE)
+		world.you.pos = Vector2(41.5, 20.5)
+		_walk(world, world.hideout, 1.0)
+		if world.falls == 0:
+			world.use()
+			_walk(world, Vector2(38.5, 20.5), 0.5)
+		caught += world.falls
+	_check("without a lantern you never make it there and back, even by day (%d of 10 caught)" % caught, caught == 10)
 	_check("you lose what you gathered but not your tools", world.you.pack.gathered() == 0 and world.you.pack.count(Item.AXE) == 1)
 	_check("you come round at home", world.you.pos == world.you.home.bed())
 	_check("and get up again", _advance_until(world, func() -> bool: return world.you.doing != Doing.ASLEEP, 300.0) and world.phase() == World.Phase.DAY)
@@ -611,38 +618,45 @@ func _test_folk() -> void:
 	_check("another valley has other people", first.lost.name == again.lost.name and [first.lost.name, first.lost.cut] != [other.lost.name, other.lost.cut])
 
 
+## Lets the first helper work a day, sleep, and work another day on plenty of food, while you stay at home. Returns how
+## rested they were on the second morning, when they tired, and how much water they brought that day.
+func _watch_a_day(world: World) -> Array:
+	var p := world.helpers[0]
+	p.chore = Item.WATER
+	_walk(world, world.you.home.beside_bed(), 0.2)
+	_skip_to(world, 0.0)
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.CYCLE)
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
+	var morning := p.rest
+	world.store = PackedInt32Array([30, 30, 0, 0])
+	var drunk := 0
+	var tired_after := INF
+	while world.phase() == World.Phase.DAY:
+		var before := world.store[Item.WATER]
+		world.step(DT)
+		drunk += int(world.store[Item.WATER] < before)
+		if p.lack(World.HELPERS_LOW) == Person.Need.REST:
+			tired_after = minf(tired_after, fposmod(world.time, World.CYCLE))
+	return [morning, tired_after, world.store[Item.WATER] - 30 + drunk]
+
+
 func _test_tired() -> void:
 	var brought := {}
 	for housed: bool in [false, true]:
 		var world := _with_helper(4)
-		var p := world.helpers[0]
-		p.chore = Item.WATER
 		if housed:
 			_give(world, 12, 6)
 			world.craft(Item.HOUSE)
-			_set_down_house(world)
-		_walk(world, world.you.home.beside_bed(), 0.2)
-		_skip_to(world, 0.0)
-		_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.CYCLE)
-		_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
-		var morning := p.rest
-		world.store = PackedInt32Array([30, 30, 0, 0])
-		var drunk := 0
-		var tired_after := INF
-		while world.phase() == World.Phase.DAY:
-			var before := world.store[Item.WATER]
-			world.step(DT)
-			drunk += int(world.store[Item.WATER] < before)
-			if p.lack(World.HELPERS_LOW) == Person.Need.REST:
-				tired_after = minf(tired_after, fposmod(world.time, World.CYCLE))
-		brought[housed] = world.store[Item.WATER] - 30 + drunk
-		print("   %s: %d%% rested in the morning, tired after %.0f s, %d water that day" % ["in a house" if housed else "on the ground", morning * 100.0, tired_after, brought[housed]])
+			_set_down(world, Vector2(20.5, 26.5))
+		var day := _watch_a_day(world)
+		brought[housed] = day[2]
+		print("   %s: %d%% rested in the morning, tired after %.0f s, %d water that day" % ["in a house" if housed else "on the ground", day[0] * 100.0, day[1], day[2]])
 		if housed:
-			_check("a night in bed gives all their rest back", morning > 0.98)
-			_check("which lasts until dusk", tired_after == INF)
+			_check("a night in bed gives all their rest back", day[0] > 0.98)
+			_check("which lasts until dusk", day[1] == INF)
 		else:
-			_check("a night on the ground gives back only part", absf(morning - World.BEDROLL_REST) < 0.02)
-			_check("so they tire in the middle of the day", tired_after > 60.0 and tired_after < World.DAY_SECONDS * 0.7)
+			_check("a night on the ground gives back only part", absf(day[0] - World.BEDROLL_REST) < 0.02)
+			_check("so they tire in the middle of the day", day[1] > 60.0 and day[1] < World.DAY_SECONDS * 0.7)
 	_check("people with a house get more done", brought[true] > brought[false] * 1.15)
 
 	var world := _with_helper(4)
@@ -666,6 +680,85 @@ func _test_tired() -> void:
 	world.store[Item.FOOD] = 5
 	_advance(world, 0.1)
 	_check("until there is food again", p.lack(World.HELPERS_LOW) != Person.Need.FOOD and world.store[Item.FOOD] == 4)
+
+
+func _test_evening() -> void:
+	var world := _with_helper(4)
+	var p := world.helpers[0]
+	p.loves = Kind.DRUM
+	p.chore = Item.WATER
+	_give(world, 30, 10)
+	world.craft(Item.GAMES)
+	_set_down(world, Vector2(21.5, 23.5))
+	_check("a pastime goes down beside you", world.evenings.spots.size() == 1 and world.placing() == -1)
+	var table := world.evenings.spots[0]
+	_check("nothing else fits on its seats", world.evenings.seat_tiles(table.tile).all(func(t: Vector2i) -> bool: return not world.fits(Item.FIRE, t)))
+	_walk(world, table.centre(), 1.0)
+	world.you.face = world.you.pos.direction_to(table.centre())
+	_check("nor does anything on a bedroll", not world.fits(Item.DRUM, Vector2i(p.camp.floor())) and not world.fits(Item.DRUM, Vector2i(p.camp.floor()) + Vector2i.DOWN))
+	_check("by day you can pick it up", world.prompt(table) == ["Pick up the game table", true])
+	world.use()
+	_check("and have it in your hand again", world.evenings.spots.is_empty() and world.held() == Item.GAMES and not world.ways.is_solid(table.tile))
+	_set_down(world, Vector2(21.5, 23.5))
+	table = world.evenings.spots[0]
+
+	_skip_to(world, World.DAY_SECONDS - 0.5)
+	_check("in the evening they go and play", _advance_until(world, func() -> bool: return p.doing == Doing.PLAYING, 25.0) and p.spot == table)
+	_advance(world, 30.0)
+	_check("and enjoy it, though it is not what they love", is_equal_approx(p.joy, Evenings.LIKED))
+	world.craft(Item.DRUM)
+	_set_down(world, Vector2(24.5, 26.5))
+	_check("they get up for what they love", _advance_until(world, func() -> bool: return p.doing == Doing.PLAYING and p.spot.kind == Kind.DRUM, 15.0))
+	_check("at night they go to bed", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 60.0) and p.spot == null)
+
+	var lines: Array[String] = []
+	world.said.connect(func(_who: Person, line: String) -> void: lines.append(line))
+	_skip_to(world, 5.0)
+	_press_on(world, p)
+	_check("they tell you what they love", lines[-1] == Evenings.WISHES[Kind.DRUM] and p.has_told)
+	_skip_to(world, World.DAY_SECONDS - 0.5)
+	_advance(world, 1.0)
+	_check("the joy of the evening before is used up", p.joy < 0.05)
+	_advance_until(world, func() -> bool: return p.doing == Doing.PLAYING, 25.0)
+	var drum := p.spot
+	_walk(world, drum.centre(), 1.1)
+	world.you.face = world.you.pos.direction_to(drum.centre())
+	_check("in the evening you can sit down too", world.prompt(world.target()) == ["Play the drum", true])
+	world.use()
+	_check("on a seat of your own", world.you.doing == Doing.PLAYING and world.you.spot == drum and world.you.pos.distance_to(p.pos) > 0.8)
+	world.you.face = world.you.pos.direction_to(p.pos)
+	_check("where you can talk to who is next to you", world.target() == p or world.you.pos.distance_to(p.pos) > World.REACH)
+	world.you.pack.slots[world.hand] = Vector2i(Item.FIRE, 1)
+	_check("with your hands busy, you set nothing down", world.placing() == -1)
+	_check("they open up to you", _advance_until(world, func() -> bool: return p.settled, 15.0) and lines[-1] == Evenings.STORIES[Kind.DRUM])
+	_check("and carry more from then on", p.pack.slots.size() == World.THEIR_ROOM + World.EXTRA_ROOM)
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.DUSK_SECONDS)
+	_check("a whole evening makes your lantern burn much longer", world.lantern_lasts() > World.LANTERN_SECONDS * 1.3)
+	world.heading = Vector2.DOWN
+	_advance(world, 0.5)
+	world.heading = Vector2.ZERO
+	_check("you get up by walking away", world.you.doing != Doing.PLAYING and world.you.spot == null)
+
+	world.helpers.append(Folk.new(RandomNumberGenerator.new()).meet(p.pos))
+	var third := world.helpers[1]
+	third.loves = Kind.DRUM
+	third.camp = Vector2(22.5, 21.5)
+	_skip_to(world, World.DAY_SECONDS - 0.5)
+	_advance(world, 25.0)
+	_check("two who love the same share it", p.spot == drum and third.spot == drum and p.chair != third.chair)
+	_check("and there is a seat left for you", world.evenings.free_chair(world, drum, world.you) >= 0)
+
+	var brought := {}
+	for loves: int in [-1, Kind.GAMES, Kind.DRUM]:  # no pastime at all, one they like, and the one they love
+		world = _with_helper(4)
+		_give(world, 30, 10)
+		world.helpers[0].loves = loves
+		if loves >= 0:
+			world.craft(Item.DRUM)
+			_set_down(world, Vector2(21.5, 23.5))
+		brought[loves] = _watch_a_day(world)[2]
+	print("   water in a day: %d with no pastime, %d after one they like, %d after the one they love" % brought.values())
+	_check("a good evening gets more done", brought[Kind.GAMES] > brought[-1] and brought[Kind.DRUM] > brought[Kind.GAMES])
 
 
 func _test_month(map_seed: int) -> void:

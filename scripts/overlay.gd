@@ -40,10 +40,14 @@ func _draw() -> void:
 	for p in _world.helpers:
 		if p.doing == World.Doing.ASLEEP:
 			_draw_snore(p)
+		elif p.doing == World.Doing.PLAYING:
+			_draw_fun(p)
 		elif not _speech.has(p):
 			_draw_state(p)
 	if _world.you.doing == World.Doing.ASLEEP:
 		_draw_snore(_world.you)
+	elif _world.you.doing == World.Doing.PLAYING:
+		_draw_fun(_world.you)
 	for gain in _gains:
 		var age: float = gain[2] / RISE_SECONDS
 		var at: Vector2 = (gain[0] + Vector2(-0.3, -1.3 - age * 0.7)) * T
@@ -85,6 +89,22 @@ func _draw_snore(p: Person) -> void:
 		draw_string(Look.bold(), at * T, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(16 + rise * 6.0), Color(Look.CREAM, sin(rise * PI)))
 
 
+# Music notes rising from whoever enjoys the evening, or hearts if this is what they love.
+func _draw_fun(p: Person) -> void:
+	for k in 2:
+		var rise := fposmod(_time * 0.4 + k * 0.5 + p.coat * 0.17, 1.0)
+		var at := p.pos + Vector2(0.18 + sin(rise * 5.0 + k * 2.0) * 0.14, -1.0 - rise * 0.8)
+		var shown := sin(rise * PI)
+		if p.spot.kind == p.loves:
+			for half: float in [-0.05, 0.05]:
+				disc(at + Vector2(half, 0.0), 0.06, Color(Look.ITEM_COLORS[World.Item.FOOD], shown))
+			poly(PackedVector2Array([at + Vector2(-0.1, 0.03), at + Vector2(0.1, 0.03), at + Vector2(0.0, 0.14)]), Color(Look.ITEM_COLORS[World.Item.FOOD], shown))
+		else:
+			disc(at + Vector2(-0.04, 0.1), 0.05, Color(Look.CREAM, shown))
+			line(at + Vector2(0.0, 0.1), at + Vector2(0.0, -0.1), Color(Look.CREAM, shown), 0.03)
+			line(at + Vector2(0.0, -0.1), at + Vector2(0.09, -0.05), Color(Look.CREAM, shown), 0.04)
+
+
 # Over someone's head, from the bottom up: what they carry (drawn with them), that they have no chore yet, and
 # what they lack.
 func _draw_state(p: Person) -> void:
@@ -119,6 +139,8 @@ func _draw_site() -> void:
 	if building == World.Item.FIRE:
 		Icons.item(self, building, Vector2(tile) * T, T)
 		draw_arc((Vector2(tile) + World.MIDDLE) * T, World.FIRE_LIGHT * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
+	elif building in Evenings.KINDS:
+		Icons.item(self, building, Vector2(tile) * T, T)
 	else:
 		Icons.item(self, building, (Vector2(tile) + Vector2(1.0, 0.5)) * T, 3.0 * T)
 
