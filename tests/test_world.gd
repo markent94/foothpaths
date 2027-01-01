@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var parts := {
 		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "walking": _test_walking, "sleep": _test_sleep,
 		"stranger": _test_stranger, "helpers": _test_helpers, "building": _test_building,
-		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk,
+		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired,
 		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
 	var wanted := OS.get_cmdline_user_args()
@@ -179,6 +179,15 @@ func _with_helper(map_seed: int) -> World:
 	return world
 
 
+## Puts up the house you carry, near home.
+func _set_down_house(world: World) -> void:
+	_walk(world, Vector2(20.5, 26.5), 0.3)
+	for facing: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
+		world.you.face = facing
+		if world.can_set_down():
+			world.use()
+
+
 # ---- the checks ----
 
 func _test_layout() -> void:
@@ -240,7 +249,7 @@ func _test_chores() -> void:
 	world.you.pack.drop_gathered()
 	world.you.needs[Item.FOOD] = 0.05
 	_advance(world, 20.0)
-	_check("going without slows you but does not kill you", world.you.weak() and world.you.needs[Item.FOOD] == 0.0)
+	_check("going without slows you but does not kill you", world.you.lack(0.0) == Person.Need.FOOD and world.you.needs[Item.FOOD] == 0.0)
 
 
 func _test_pack() -> void:
@@ -474,11 +483,7 @@ func _test_building() -> void:
 	_give(world, 24, 12)
 	world.craft(Item.HOUSE)
 	_check("you carry it off as a bundle", world.placing() == Item.HOUSE and world.houses.size() == 1)
-	_walk(world, Vector2(20.5, 26.5), 0.3)
-	for facing: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
-		world.you.face = facing
-		if world.can_set_down():
-			world.use()
+	_set_down_house(world)
 	_check("a house fits near home", world.houses.size() == 2 and world.placing() == -1)
 	_check("the camper moves in", p.home == world.houses[1])
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
@@ -604,6 +609,63 @@ func _test_folk() -> void:
 	var again := _new(5)
 	var other := _new(6)
 	_check("another valley has other people", first.lost.name == again.lost.name and [first.lost.name, first.lost.cut] != [other.lost.name, other.lost.cut])
+
+
+func _test_tired() -> void:
+	var brought := {}
+	for housed: bool in [false, true]:
+		var world := _with_helper(4)
+		var p := world.helpers[0]
+		p.chore = Item.WATER
+		if housed:
+			_give(world, 12, 6)
+			world.craft(Item.HOUSE)
+			_set_down_house(world)
+		_walk(world, world.you.home.beside_bed(), 0.2)
+		_skip_to(world, 0.0)
+		_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.CYCLE)
+		_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
+		var morning := p.rest
+		world.store = PackedInt32Array([30, 30, 0, 0])
+		var drunk := 0
+		var tired_after := INF
+		while world.phase() == World.Phase.DAY:
+			var before := world.store[Item.WATER]
+			world.step(DT)
+			drunk += int(world.store[Item.WATER] < before)
+			if p.lack(World.HELPERS_LOW) == Person.Need.REST:
+				tired_after = minf(tired_after, fposmod(world.time, World.CYCLE))
+		brought[housed] = world.store[Item.WATER] - 30 + drunk
+		print("   %s: %d%% rested in the morning, tired after %.0f s, %d water that day" % ["in a house" if housed else "on the ground", morning * 100.0, tired_after, brought[housed]])
+		if housed:
+			_check("a night in bed gives all their rest back", morning > 0.98)
+			_check("which lasts until dusk", tired_after == INF)
+		else:
+			_check("a night on the ground gives back only part", absf(morning - World.BEDROLL_REST) < 0.02)
+			_check("so they tire in the middle of the day", tired_after > 60.0 and tired_after < World.DAY_SECONDS * 0.7)
+	_check("people with a house get more done", brought[true] > brought[false] * 1.15)
+
+	var world := _with_helper(4)
+	var p := world.helpers[0]
+	var lines: Array[String] = []
+	world.said.connect(func(_who: Person, line: String) -> void: lines.append(line))
+	var rest := p.rest
+	_advance(world, 60.0)
+	_check("sitting by the fire does not tire them", p.doing == Doing.SITTING and p.rest > rest - 0.05)
+	p.rest = 0.1
+	_press_on(world, p)
+	_check("they tell you that the ground is no bed", lines[-1] == World.BAD_SLEEP)
+	p.rest = 1.0
+	p.chore = Item.WOOD
+	var fresh := world._slowness(p, Item.WOOD)
+	world.store = PackedInt32Array([0, 30, 0, 0])
+	_check("with no food in the stores they get hungry", _advance_until(world, func() -> bool: return p.lack(World.HELPERS_LOW) == Person.Need.FOOD, 200.0))
+	_check("and work slower", is_equal_approx(world._slowness(p, Item.WOOD), fresh / World.WEAK_PACE))
+	_press_on(world, p)
+	_check("and say so", lines[-1] == World.LACKS[Person.Need.FOOD])
+	world.store[Item.FOOD] = 5
+	_advance(world, 0.1)
+	_check("until there is food again", p.lack(World.HELPERS_LOW) != Person.Need.FOOD and world.store[Item.FOOD] == 4)
 
 
 func _test_month(map_seed: int) -> void:

@@ -47,7 +47,7 @@ const CYCLE := DAY_SECONDS + DUSK_SECONDS + NIGHT_SECONDS
 
 const YOUR_SPEED := 4.0
 const THEIR_SPEED := 2.7
-const WEAK_PACE := 0.6  # while hungry, thirsty or worn out
+const WEAK_PACE := 0.6  # how fast you walk, and helpers walk and work, while weak
 const REACH := 1.35  # how far you can use things from
 const PEOPLE_FIRST := 0.4  # how much closer people count as being, so that you can talk beside a fire
 const SLOTS := 8  # in your pack
@@ -60,6 +60,8 @@ const MEAL_AT := 0.6  # people eat and drink once they are down to this
 const MEAL := 0.4
 const AWAKE_SECONDS := 250.0  # from fully rested to worn out
 const SLEEP_SECONDS := 60.0
+const BEDROLL_REST := 0.6  # the most that a night on the ground gives; a bed gives all of it
+const HELPERS_LOW := 0.25  # helpers with this little left of something are weak, and you can see it
 
 const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "house"]
 const MATERIALS: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE]  # what you gather; the rest is made
@@ -108,6 +110,8 @@ const WELL_SUITED := "This is what I do best. Leave it to me."
 const ILL_SUITED := "I'll manage. I'd be quicker with a %s, mind."
 const AT_WORK: Array[String] = ["Off you go. I've got this.", "It's good to have something to do again.", "I like it here, you know."]
 const AT_THE_FIRE: Array[String] = ["Sit a while. They won't come into the light.", "It's been long since I slept this well.", "Nice fire."]
+const LACKS: Array[String] = ["I'm hungry, and there is no food in the stores.", "My throat is dry. We are out of water.", "I'm worn out. It's been a long day."]  # by Person.Need
+const BAD_SLEEP := "I'm so tired. I can't sleep well on the ground."
 const CALLS: Array[String] = ["Hello? Is somebody there?", "Over here!", "Please, my candle is nearly out!"]
 
 var time := 0.0
@@ -554,7 +558,12 @@ func _hand_over(p: Person) -> void:
 func _chat(p: Person) -> void:
 	p.met = true
 	p.face = p.pos.direction_to(you.pos)
-	if p.chore < 0:
+	var lack := p.lack(HELPERS_LOW)
+	if lack == Person.Need.REST and p.home == null:
+		said.emit(p, BAD_SLEEP)
+	elif lack >= 0:
+		said.emit(p, LACKS[lack])
+	elif p.chore < 0:
 		said.emit(p, PASTS[p.knack])
 	else:
 		said.emit(p, _pick(AT_WORK if phase() == Phase.DAY else AT_THE_FIRE))
@@ -605,7 +614,7 @@ func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 func _slowness(p: Person, item: int) -> float:
 	if p == you:
 		return 1.0 if you.pack.count(TOOL_OF[item]) > 0 else BARE_HANDS
-	return KNACK_SLOWER if p.knack == item else HELPER_SLOWER
+	return (KNACK_SLOWER if p.knack == item else HELPER_SLOWER) / _vigour(p)
 
 
 func _unload(p: Person) -> void:
@@ -631,7 +640,12 @@ func _step_needs(p: Person, dt: float) -> void:
 
 
 func _pace(p: Person) -> float:
-	return (WEAK_PACE if p.weak() else 1.0) * ways.pace(p.pos)
+	return _vigour(p) * ways.pace(p.pos)
+
+
+# You keep going until something has run out. Helpers slow down once they are low on it.
+func _vigour(p: Person) -> float:
+	return WEAK_PACE if p.lack(0.0 if p == you else HELPERS_LOW) >= 0 else 1.0
 
 
 # ---- helpers ----
@@ -698,8 +712,12 @@ func _step_helper(p: Person, dt: float) -> void:
 	if not p.met and you.doing != Doing.ASLEEP and p.pos.distance_to(you.pos) < 3.0:
 		p.met = true
 		said.emit(p, "I saw your fire from the road. May I stay?")
+	if p.doing in [Doing.WALKING, Doing.WORKING]:
+		p.rest = maxf(0.0, p.rest - dt / AWAKE_SECONDS)
 	if phase() == Phase.NIGHT:
 		if p.doing == Doing.ASLEEP:
+			if p.home != null or p.rest < BEDROLL_REST:
+				p.rest = minf(1.0, p.rest + dt / SLEEP_SECONDS)
 			return
 		if p.pack.gathered() > 0:
 			_deliver(p, dt)

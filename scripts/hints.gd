@@ -14,7 +14,7 @@ const ABOUT: Array[String] = [
 	"Breaks stone twice as fast. Or give it away, and they do it.",
 	"Keeps the dark off for a minute. It fills up beside a fire.",
 	"Keeps murks away at night, and strangers find you by it.",
-	"A room and a bed for one of your people.",
+	"A bed for one of your people. They work longer before they tire.",
 ]
 
 ## The hint for right now, as [title, text].
@@ -63,7 +63,7 @@ static func next(world: World) -> PackedStringArray:
 		return ["Go into the woods", "Follow the road east. Your lantern burns for about %d seconds, and fills up again beside your fire." % World.LANTERN_SECONDS]
 	for p in world.helpers:
 		if p.home == null:
-			return ["Build %s a house" % p.name, "They sleep on the ground for now. A house takes 12 wood and 6 stone."]
+			return ["Build %s a house" % p.name, "They sleep badly on the ground, and tired people work slower. A house takes 12 wood and 6 stone."]
 	return ["Everyone is home", "You have a fire, a roof for everybody and hands to share the work. This is as far as the valley goes for now."]
 
 

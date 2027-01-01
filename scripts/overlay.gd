@@ -40,8 +40,8 @@ func _draw() -> void:
 	for p in _world.helpers:
 		if p.doing == World.Doing.ASLEEP:
 			_draw_snore(p)
-		elif p.chore < 0 and p.met and _world.phase() == World.Phase.DAY and not _speech.has(p):
-			_draw_badge(p.pos + Vector2(0.0, -1.5 + sin(_time * 4.0) * 0.04))
+		elif not _speech.has(p):
+			_draw_state(p)
 	if _world.you.doing == World.Doing.ASLEEP:
 		_draw_snore(_world.you)
 	for gain in _gains:
@@ -83,6 +83,25 @@ func _draw_snore(p: Person) -> void:
 		var rise := fposmod(_time * 0.35 + k * 0.5 + p.coat * 0.23, 1.0)
 		var at := p.bed() + Vector2(0.2 + rise * 0.3, -0.7 - rise * 0.7)
 		draw_string(Look.bold(), at * T, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(16 + rise * 6.0), Color(Look.CREAM, sin(rise * PI)))
+
+
+# Over someone's head, from the bottom up: what they carry (drawn with them), that they have no chore yet, and
+# what they lack.
+func _draw_state(p: Person) -> void:
+	var at := p.pos + Vector2(0.0, -1.5)
+	if p.chore < 0 and p.met and _world.phase() == World.Phase.DAY:
+		_draw_badge(at + Vector2(0.0, sin(_time * 4.0) * 0.04))
+		at.y -= 0.5
+	elif p.pack.gathered() > 0:
+		at.y -= 0.25
+	var lack := p.lack(World.HELPERS_LOW)
+	if lack < 0:
+		return
+	disc(at, 0.24, Look.CREAM, Look.INK)
+	if lack == Person.Need.REST:
+		draw_string(Look.bold(), at * T + Vector2(-12.0, 5.0), "zz", HORIZONTAL_ALIGNMENT_CENTER, 24.0, 16, Look.REST.darkened(0.25))
+	else:
+		Icons.item(self, lack, at * T - Vector2(8.0, 8.0), 16.0)
 
 
 func _draw_badge(at: Vector2) -> void:

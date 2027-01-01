@@ -3,6 +3,7 @@ extends RefCounted
 ## Someone who lives in the valley: you, a helper, or whoever is lost.
 
 enum Cut { BUN, BRAIDS, LONG, CURLS, SHORT, TUFT, BEARD }
+enum Need { FOOD, WATER, REST }  # the first two are numbered like the items
 
 var name: String
 var is_woman := true
@@ -44,5 +45,8 @@ func bedside() -> Vector2:
 	return home.beside_bed() if home != null else camp
 
 
-func weak() -> bool:
-	return needs[World.Item.FOOD] == 0.0 or needs[World.Item.WATER] == 0.0 or rest == 0.0
+## The Need they have least left of, if that is down to some level, or -1.
+func lack(level: float) -> int:
+	var left := [needs[Need.FOOD], needs[Need.WATER], rest]
+	var least: float = left.min()
+	return left.find(least) if least <= level else -1

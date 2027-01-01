@@ -98,7 +98,7 @@ func _init(world: World) -> void:
 	next.add_child(_next_text)
 
 	var you := _card(_corner(Control.PRESET_BOTTOM_LEFT), 200.0)
-	for row: Array in [["Food", Look.ITEM_COLORS[World.Item.FOOD]], ["Water", Look.ITEM_COLORS[World.Item.WATER]], ["Rest", Color("9a86d8")], ["Lantern", Look.BLAZE]]:
+	for row: Array in [["Food", Look.ITEM_COLORS[World.Item.FOOD]], ["Water", Look.ITEM_COLORS[World.Item.WATER]], ["Rest", Look.REST], ["Lantern", Look.BLAZE]]:
 		var both := HBoxContainer.new()
 		var title := _label(row[0], 14, true)
 		title.custom_minimum_size.x = 62.0
