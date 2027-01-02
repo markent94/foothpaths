@@ -10,8 +10,12 @@ const BOULDERS := [
 	[Vector2(-0.16, -0.16), Vector2(-0.02, -0.56), Vector2(0.24, -0.5), Vector2(0.32, -0.2), Vector2(0.1, -0.04)],
 ]
 
+const PINES := 12  # how many different ones there are
+
 const TALL := 0.45  # how high a wall stands
 const HALF := 0.1  # how thick it is, to either side of its middle line
+
+static var _pines := {}  # which one -> its triangles
 
 var thing: Thing
 var _vary: float  # 0..1, different for every tile
@@ -115,15 +119,56 @@ func _draw_tree() -> void:
 		disc(shine[0] * tall, shine[1], green.lightened(0.16))
 
 
+# The woods show hundreds of pines at once. So each is one single shape, and they all share a few ready-made ones.
 func _draw_pine() -> void:
-	var tall := 1.5 + 0.7 * _vary
-	var lean := (_vary - 0.5) * 0.24
-	_shadow(0.55)
-	box(-0.08, -0.25, 0.16, 0.35, Look.BARK_DARK)
+	var which := int(_vary * PINES)
+	if not _pines.has(which):
+		_pines[which] = _grow_pine((which + 0.5) / PINES)
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _pines[which][0], _pines[which][1], _pines[which][2])
+
+
+# The triangles of a pine, as [indices, points, colors].
+static func _grow_pine(vary: float) -> Array:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var tall := 1.5 + 0.7 * vary
+	var lean := (vary - 0.5) * 0.24
+	var green := Look.PINE.lerp(Look.PINE_DEEP, vary)
+	var edge := Look.PINE_DEEP.darkened(0.3)
+	for k in 20:  # its shadow
+		for reach: Vector2 in [Vector2.ZERO, Vector2.from_angle(k * TAU / 20.0), Vector2.from_angle((k + 1) * TAU / 20.0)]:
+			points.append((Vector2(0.04, 0.16) + reach * Vector2(0.55, 0.231)) * T)
+			colors.append(Color(Look.INK, 0.22))
+	for corner: Vector2 in [Vector2(-0.08, -0.25), Vector2(0.08, -0.25), Vector2(0.08, 0.1), Vector2(-0.08, -0.25), Vector2(0.08, 0.1), Vector2(-0.08, 0.1)]:
+		points.append(corner * T)
+		colors.append(Look.BARK_DARK)
 	for tier in 3:
 		var foot := -0.12 - tier * tall * 0.26
 		var half := 0.62 - tier * 0.14
-		poly(PackedVector2Array([Vector2(-half, foot), Vector2(lean * (tier + 1) * 0.5, foot - tall * 0.5), Vector2(half, foot)]), Look.PINE.lerp(Look.PINE_DEEP, _vary), Look.PINE_DEEP.darkened(0.3), 0.03)
+		_add_bough(points, colors, [Vector2(-half, foot) * T, Vector2(lean * (tier + 1) * 0.5, foot - tall * 0.5) * T, Vector2(half, foot) * T], green, edge)
+	return [PackedInt32Array(range(points.size())), points, colors]
+
+
+# A green triangle with a dark outline that fades out over a pixel, so that it looks smooth.
+static func _add_bough(points: PackedVector2Array, colors: PackedColorArray, corners: Array[Vector2], green: Color, edge: Color) -> void:
+	var a := corners[1].distance_to(corners[2])
+	var b := corners[2].distance_to(corners[0])
+	var c := corners[0].distance_to(corners[1])
+	var middle := (corners[0] * a + corners[1] * b + corners[2] * c) / (a + b + c)
+	var deep := absf((corners[1] - corners[0]).cross(corners[2] - corners[0])) / (a + b + c)  # from there to every side
+	var rings := [[1.2, Color(edge, 0.0)], [0.2, edge], [-0.2, edge], [-1.2, green]]  # how many pixels further out each one is
+	var outer: Array = []
+	var shade := edge
+	for ring: Array in rings:
+		var inner := corners.map(func(corner: Vector2) -> Vector2: return middle + (corner - middle) * (1.0 + ring[0] / deep))
+		for k in 3 if not outer.is_empty() else 0:
+			var next := (k + 1) % 3
+			points.append_array(PackedVector2Array([outer[k], outer[next], inner[k], inner[k], outer[next], inner[next]]))
+			colors.append_array(PackedColorArray([shade, shade, ring[1], ring[1], shade, ring[1]]))
+		outer = inner
+		shade = ring[1]
+	points.append_array(PackedVector2Array(outer))
+	colors.append_array(PackedColorArray([green, green, green]))
 
 
 func _draw_stores() -> void:
