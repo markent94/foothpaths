@@ -3,11 +3,13 @@ extends RefCounted
 ## Walls, doors and beds: which spaces the walls close off, and who sleeps where.
 ##
 ## Any space with walls and doors all around it is a room, where it is light and safe at night. With a door in it, people
-## move in by themselves: as many as there are beds. Whoever has no bed there sleeps outside.
+## move in by themselves: as many as there are beds. Whoever has no bed there sleeps outside. Two pastimes or more make
+## it a rec room, where evenings are better.
 
 const MOST := 48  # tiles in the largest room; anything bigger is a yard
+const REC_ROOM := 2  # how many pastimes that takes
 const SIDES: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]  # in the order of the bits in Thing.joins
-const KEEPS_OFF := 0.5 - Ways.BODY  # how far from its middle line a wall is in the way, so that people stay out of its tile
+const KEEPS_OFF := 0.51 - Ways.BODY  # how far from its middle line a wall is in the way: people stay just out of its tile
 
 const LIKES_IT_OUTSIDE := "A bed? Keep it for the others. I sleep best under the open sky."
 
@@ -15,6 +17,10 @@ const LIKES_IT_OUTSIDE := "A bed? Keep it for the others. I sleep best under the
 class Room:
 	var tiles := {}  # Vector2i -> true
 	var has_door := false
+	var pastimes := 0
+
+	func is_rec_room() -> bool:
+		return has_door and pastimes >= REC_ROOM
 
 	func bounds() -> Rect2i:
 		var all := Rect2i(tiles.keys()[0], Vector2i.ONE)
@@ -42,6 +48,10 @@ func at(tile: Vector2i) -> Room:
 
 func count_with_door() -> int:
 	return all.filter(func(room: Room) -> bool: return room.has_door).size()
+
+
+func rec_rooms() -> Array[Room]:
+	return all.filter(func(room: Room) -> bool: return room.is_rec_room())
 
 
 ## Works out what the walls and doors close off, and how they join up.
@@ -78,6 +88,8 @@ func _fill(things: Dictionary, from: Vector2i, seen: Dictionary) -> void:
 		var thing: Thing = things.get(tile)
 		if room.tiles.size() > MOST or seen.has(tile) or (thing != null and thing.kind in [World.Kind.POND, World.Kind.THICKET]):
 			closed = false
+		if thing != null and thing.kind in Evenings.DOES:
+			room.pastimes += 1
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				var beside := tile + Vector2i(x, y)
@@ -98,7 +110,9 @@ func _fill(things: Dictionary, from: Vector2i, seen: Dictionary) -> void:
 func _join(things: Dictionary, piece: Thing) -> void:
 	piece.joins = 0
 	piece.lamp = false
-	piece.is_indoors = at(piece.tile + Vector2i.DOWN) != null
+	var below := at(piece.tile + Vector2i.DOWN)
+	piece.is_indoors = below != null
+	piece.is_festive = below != null and below.is_rec_room()
 	var post := Rect2(piece.centre(), Vector2.ZERO).grow(KEEPS_OFF)
 	piece.blocks.assign([post])
 	for k in SIDES.size():

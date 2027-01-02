@@ -29,7 +29,7 @@ static func next(world: World) -> PackedStringArray:
 	if you.doing == World.Doing.ASLEEP:
 		return ["Sleeping", "The murks can come as close as they like. They never step into the light."]
 	if you.doing == World.Doing.PLAYING:
-		return ["A good evening", "Your lantern will burn %d%% longer tomorrow. Stay a while, or walk away when you like." % (Evenings.GLOW * you.joy * 100.0)]
+		return ["A good evening" if world.evenings.comfort(world, you.spot) == 1.0 else "A lovely evening", "Your lantern will burn %d%% longer tomorrow. Stay a while, or walk away when you like." % (Evenings.GLOW * you.joy * 100.0)]
 	if world.following:
 		return ["Lead %s home" % world.lost.name, "%s keeps to your heels. Get back to your stores before the lantern burns out." % world.lost.name]
 	if you.pos.x > World.GLOOM_FROM:
@@ -47,8 +47,8 @@ static func next(world: World) -> PackedStringArray:
 		return ["Build a room", "Press E to set down a wall. Keep holding E and walk in a circle: the wall goes up beside you. Face a wall and press E to take it back."]
 	for bundle: Array in [
 		[World.Item.FIRE, "Set down your campfire", "Close to your stores is best."], [World.Item.BED, "Set down the bed", "It has to be in a closed room with a door."],
-		[World.Item.GAMES, "Set down the game table", "Close to the fire is nice."], [World.Item.DRUM, "Set down the drum", "Close to the fire is nice."],
-		[World.Item.FLOWERS, "Set down the flower bed", "Close to the fire is nice."],
+		[World.Item.GAMES, "Set down the game table", "Close to the fire is nice, and two in one room is even better."], [World.Item.DRUM, "Set down the drum", "Close to the fire is nice, and two in one room is even better."],
+		[World.Item.FLOWERS, "Set down the flower bed", "Close to the fire is nice, and two in one room is even better."],
 	]:
 		if you.pack.count(bundle[0]) > 0:
 			return [bundle[1], "%s Stand where you want it and press E. %s" % [_take_in_hand(world, bundle[0]), bundle[2]]]
@@ -61,6 +61,8 @@ static func next(world: World) -> PackedStringArray:
 	if dark and world.fires.all(func(f: Thing) -> bool: return f.stock == 0 and f.burn == 0.0):
 		return ["The fire is down to embers", "Put some wood on it. Nobody finds their way here without a light."]
 	if world.phase() == World.Phase.DUSK and not world.evenings.spots.is_empty():
+		if not world.rooms.rec_rooms().is_empty():
+			return ["The work is done", "Go to your rec room and press E at a pastime to sit down. A good evening makes your lantern burn longer tomorrow."]
 		return ["The work is done", "Press E at the %s to sit down. A good evening makes your lantern burn longer tomorrow." % _name_of(world.evenings.spots[0].kind)]
 	if world.phase() == World.Phase.NIGHT:
 		return ["Time for bed", "Stand by your bed and press E. The night is over quickly when you sleep."]
@@ -91,6 +93,8 @@ static func next(world: World) -> PackedStringArray:
 	for p in world.helpers:
 		if not p.settled:
 			return _cheer(world, p)
+	if world.rooms.rec_rooms().is_empty():
+		return ["Build a rec room", "Two pastimes in one room make evenings much better. Walk a loop 3 steps wide and 4 long for it: that takes 3 batches of walls, and a door."]
 	return ["Everyone is home", "You have a fire, a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 

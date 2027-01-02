@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var parts := {
 		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "walking": _test_walking, "sleep": _test_sleep,
 		"stranger": _test_stranger, "helpers": _test_helpers, "rooms": _test_rooms, "beds": _test_beds, "stuck": _test_stuck, "anyhow": _test_anyhow,
-		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired, "evening": _test_evening,
+		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired, "evening": _test_evening, "rec": _test_rec_room,
 		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
 	var wanted := OS.get_cmdline_user_args()
@@ -233,11 +233,11 @@ func _put_in_door(world: World, inside: Rect2i) -> Thing:
 	return world.things.get(Vector2i(inside.position.x + 1, inside.end.y))
 
 
-## Sets down a bed with its pillow on some tile, straight from the workbench.
-func _put_bed(world: World, tile: Vector2i) -> Thing:
-	world.add(Kind.BED, tile)
+## Puts something on a tile, straight from the workbench.
+func _place(world: World, kind: int, tile: Vector2i) -> Thing:
+	var thing := world.add(kind, tile)
 	world._after_building()
-	return world.rooms.beds[-1]
+	return thing
 
 
 ## A room that is ready to live in, put up in one go.
@@ -571,7 +571,7 @@ func _test_rooms() -> void:
 	_check("you hear that it needs a door", not room.has_door and _news[-1].contains("needs a door"))
 	_check("without one you are walled in", world.shut_in)
 	_check("and the walls are safe and light", world.is_lit(Vector2(inside.end) - World.MIDDLE))
-	var bed := _put_bed(world, inside.position + Vector2i(3, 0))
+	var bed := _place(world, Kind.BED, inside.position + Vector2i(3, 0))
 	_check("nobody moves in without a door", p.bed == null and world.rooms.problem(world, bed) == "The room needs a door.")
 	var walls := world.you.pack.count(Item.WALL)
 	var door := _put_in_door(world, inside)
@@ -592,7 +592,7 @@ func _test_rooms() -> void:
 	p = world.helpers[0]
 	p.sleeps_out = false
 	_room(world, inside)
-	bed = _put_bed(world, inside.position)
+	bed = _place(world, Kind.BED, inside.position)
 	_check("a finished room works the same", p.bed == bed)
 	var wall: Thing = world.things[Vector2i(inside.end.x, inside.position.y + 1)]
 	_walk(world, Vector2(inside.end.x + 1.5, inside.position.y + 1.5), 0.2)
@@ -609,6 +609,18 @@ func _test_rooms() -> void:
 	world._take_away(world.things[inside.position - Vector2i.ONE])
 	world._after_building()
 	_check("a missing corner is a gap too", world.rooms.at(inside.position) == null and p.bed == null)
+
+	# Leaning on each of the walls, and into the corners.
+	world = _new(4)
+	var leans := true
+	for way: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN, Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		world.you.pos = Vector2(14.5, 17.5)
+		world.heading = way.normalized()
+		_advance(world, 1.5)
+		world._look_for_a_way_out()
+		leans = leans and not world.ways.is_solid(Vector2i(world.you.pos.floor())) and not world.shut_in
+	world.heading = Vector2.ZERO
+	_check("leaning on a wall does not put you inside it", leans)
 
 	# Building on to what is there.
 	world = _new(4)
@@ -639,7 +651,7 @@ func _test_beds() -> void:
 	world.lost.sleeps_out = false
 	_room(world, inside)
 	for k in 3:
-		_put_bed(world, inside.position + Vector2i(k, 0))
+		_place(world, Kind.BED, inside.position + Vector2i(k, 0))
 	_walk(world, world.hideout, 1.0)
 	world.use()
 	_walk(world, Vector2(20.5, 21.5), 0.5)
@@ -699,9 +711,9 @@ func _test_beds() -> void:
 	p.sleeps_out = true
 	var lines: Array[String] = []
 	world.said.connect(func(_who: Person, line: String) -> void: lines.append(line))
-	_put_bed(world, Vector2i(14, 16))
+	_place(world, Kind.BED, Vector2i(14, 16))
 	_check("some would rather sleep outside, and say so", p.bed == null and lines == [Rooms.LIKES_IT_OUTSIDE])
-	_put_bed(world, Vector2i(21, 22))
+	_place(world, Kind.BED, Vector2i(21, 22))
 	_check("but only once", lines.size() == 1)
 	p.rest = 0.1
 	_press_on(world, p)
@@ -779,7 +791,7 @@ func _test_stuck() -> void:
 	p = world.helpers[0]
 	p.sleeps_out = false
 	_room(world, inside)
-	_put_bed(world, inside.position)
+	_place(world, Kind.BED, inside.position)
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
 	_advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0)
 	world._take_away(world.things[Vector2i(inside.end.x, inside.position.y)])
@@ -961,7 +973,8 @@ func _test_folk() -> void:
 
 
 ## Lets the first helper work a day, sleep, and work another day on plenty of food, while you stay at home. Returns how
-## rested they were on the second morning, when they tired, and how much water they brought that day.
+## rested they were on the second morning, when they tired, how much water they brought that day, and how good the evening
+## before it was.
 func _watch_a_day(world: World) -> Array:
 	var p := world.helpers[0]
 	p.chore = Item.WATER
@@ -970,6 +983,7 @@ func _watch_a_day(world: World) -> Array:
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.CYCLE)
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
 	var morning := p.rest
+	var joy := p.joy
 	world.store = PackedInt32Array([30, 30, 0, 0])
 	var drunk := 0
 	var tired_after := INF
@@ -979,7 +993,7 @@ func _watch_a_day(world: World) -> Array:
 		drunk += int(world.store[Item.WATER] < before)
 		if p.lack(World.HELPERS_LOW) == Person.Need.REST:
 			tired_after = minf(tired_after, fposmod(world.time, World.CYCLE))
-	return [morning, tired_after, world.store[Item.WATER] - 30 + drunk]
+	return [morning, tired_after, world.store[Item.WATER] - 30 + drunk, joy]
 
 
 func _test_tired() -> void:
@@ -988,7 +1002,7 @@ func _test_tired() -> void:
 		var world := _with_helper(4)
 		world.helpers[0].sleeps_out = false
 		if housed:
-			_put_bed(world, Vector2i(14, 16))
+			_place(world, Kind.BED, Vector2i(14, 16))
 		var day := _watch_a_day(world)
 		brought[housed] = day[2]
 		print("   %s: %d%% rested in the morning, tired after %.0f s, %d water that day" % ["in a bed" if housed else "on the ground", day[0] * 100.0, day[1], day[2]])
@@ -1104,6 +1118,79 @@ func _test_evening() -> void:
 		brought[loves] = _watch_a_day(world)[2]
 	print("   water in a day: %d with no pastime, %d after one they like, %d after the one they love" % brought.values())
 	_check("a good evening gets more done", brought[Kind.GAMES] > brought[-1] and brought[Kind.DRUM] > brought[Kind.GAMES])
+
+
+func _test_rec_room() -> void:
+	var world := _with_helper(4)
+	var p := world.helpers[0]
+	p.sleeps_out = true
+	p.loves = Kind.DRUM
+	p.chore = Item.WATER
+	var inside := Rect2i(_plot(world, Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
+	var upper := inside.position + Vector2i(1, 0)
+	var lower := inside.position + Vector2i(1, 2)
+	_room(world, inside)
+	_check("two pastimes fit in a room of 3 by 4", world.is_free(Item.GAMES, upper) and world.is_free(Item.GAMES, lower))
+	_news.clear()
+	var table := _place(world, Kind.GAMES, upper)
+	_check("one pastime does not make a rec room", world.rooms.rec_rooms().is_empty() and world.evenings.comfort(world, table) == 1.0 and not world.is_free(Item.BED, upper))
+	var flowers := _place(world, Kind.FLOWERS, lower)
+	_check("two do, and you hear about it", world.rooms.rec_rooms().size() == 1 and _news[-1].contains("rec room") and world.evenings.comfort(world, table) == Evenings.SNUG)
+	_check("its far wall gets flags, and no other", world.rooms.pieces.filter(func(wall: Thing) -> bool: return wall.is_festive).size() == 3)
+	var door: Thing = world.things[Vector2i(inside.position.x + 1, inside.end.y)]
+	world._take_away(door)
+	_place(world, Kind.WALL, door.tile)
+	_check("without a door it is none", world.rooms.rec_rooms().is_empty())
+	world._take_away(world.things[door.tile])
+	_place(world, Kind.DOOR, door.tile)
+	_check("with the door back it is one again", world.rooms.rec_rooms().size() == 1)
+
+	# Where people go: inside, unless what they love stands outside and they like it just as much there.
+	var outside := _place(world, Kind.FLOWERS, _plot(world, Vector2i(3, 2)) + Vector2i(1, 0))
+	world.evenings.choose(world, p)
+	_check("people would rather play inside", p.spot in [table, flowers])
+	var drum := _place(world, Kind.DRUM, _plot(world, Vector2i(3, 2)) + Vector2i(1, 0))
+	world.evenings.choose(world, p)
+	_check("but not if what they love is outside", p.spot == drum)
+	p.loves = Kind.FLOWERS
+	world.evenings.choose(world, p)
+	_check("and best of all is what they love, inside", p.spot == flowers and p.spot != outside)
+	p.spot = null
+
+	_skip_to(world, World.DAY_SECONDS - 0.5)
+	_walk(world, Vector2(door.tile) + Vector2(0.5, -0.5), 0.2)
+	_check("they come in through the door and sit down", _advance_until(world, func() -> bool: return p.doing == Doing.PLAYING, 30.0) and p.spot == flowers and inside.has_point(Vector2i(p.pos.floor())))
+	_press_at(world, flowers.centre(), 1.1)
+	_check("you sit down with them", world.you.doing == Doing.PLAYING and world.you.spot == flowers and world.you.chair != p.chair)
+	_check("and they open up", _advance_until(world, func() -> bool: return p.settled, 15.0))
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.DUSK_SECONDS)
+	_check("they had the best evening there is", is_equal_approx(p.joy, Evenings.SNUG))
+	_advance(world, 10.0)
+	_check("and so had you, safe until late at night", is_equal_approx(world.you.joy, Evenings.SNUG) and world.falls == 0)
+	_check("your lantern burns for 105 seconds", is_equal_approx(world.lantern_lasts(), 105.0))
+	world.heading = Vector2.DOWN
+	_advance(world, 0.3)
+	world.heading = Vector2.ZERO
+	_skip_to(world, 5.0)
+	_press_at(world, table.centre(), 1.1)
+	_check("take one out by day and it is a plain room again", world.held() == Item.GAMES and world.rooms.rec_rooms().is_empty() and world.rooms.at(upper) != null)
+
+	# What it is worth: a day's water after an evening outside and one in a rec room, the same way from home.
+	var brought := {}
+	for snug: bool in [false, true]:
+		for loves: int in [Kind.GAMES, Kind.DRUM]:
+			world = _with_helper(4)
+			world.helpers[0].sleeps_out = true
+			world.helpers[0].loves = loves
+			_place(world, Kind.DRUM, upper)
+			_place(world, Kind.DRUM, lower)
+			if snug:
+				_room(world, inside)
+			var day := _watch_a_day(world)
+			brought[[snug, loves]] = day[2]
+			_check("they get all the joy there is to have", is_equal_approx(day[3], (Evenings.SNUG if snug else 1.0) * (1.0 if loves == Kind.DRUM else Evenings.LIKED)))
+			print("   %s, %s: joy %.2f, %d water the next day" % ["in a rec room" if snug else "outside", "what they love" if loves == Kind.DRUM else "something they like", day[3], day[2]])
+	_check("a rec room gets more done", brought[[true, Kind.GAMES]] > brought[[false, Kind.GAMES]] and brought[[true, Kind.DRUM]] > brought[[false, Kind.DRUM]])
 
 
 func _test_month(map_seed: int) -> void:

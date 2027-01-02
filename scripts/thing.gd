@@ -11,6 +11,7 @@ var glow := 0.0  # fire: 0 for embers, 1 for a good blaze
 var blocks: Array[Rect2] = []  # wall: the parts of its tile that are in the way
 var joins := 0  # wall and door: a bit for each of Rooms.SIDES where the wall goes on
 var is_indoors := false  # wall: the side you see belongs to a room
+var is_festive := false  # wall: and that is a rec room
 var lamp := false  # wall: a lamp hangs on that side
 var ajar := 0.0  # door: 0 when shut, 1 when wide open
 

@@ -164,6 +164,8 @@ func _draw_wall() -> void:
 	if not thing.is_indoors:
 		for k in [1, 2]:
 			line(Vector2(left, front + TALL * k / 3.0), Vector2(right, front + TALL * k / 3.0), Look.LOG_DARK, 0.03)
+	if thing.is_festive:
+		_draw_bunting(left, right)
 	line(Vector2(left, HALF), Vector2(right, HALF), Look.INK)
 	box(left, back, right - left, HALF * 2.0, Look.WALL_TOP)
 	for end: Array in [[goes_on.call(2), back, -0.5 - TALL], [goes_on.call(3), front, 0.5 - TALL]]:
@@ -182,6 +184,16 @@ func _draw_wall() -> void:
 		box(-0.035, -0.33, 0.07, 0.1, Look.BARK_DARK)
 		box(-0.09, -0.25, 0.18, 0.22, Look.BLAZE, Look.INK, 0.03)
 		disc(Vector2(0.0, -0.14), 0.045, Color.WHITE)
+
+
+# Little flags on a string, all along the far wall of a rec room.
+func _draw_bunting(left: float, right: float) -> void:
+	var top := HALF - TALL + 0.07
+	for k in 4:
+		var x := -0.5 + k * 0.25
+		if x >= left and x + 0.25 <= right:
+			poly(PackedVector2Array([Vector2(x + 0.03, top), Vector2(x + 0.22, top), Vector2(x + 0.125, top + 0.2)]), Look.COATS[[1, 0, 3, 5][k]], Look.INK, 0.02)
+	line(Vector2(left, top), Vector2(right, top), Look.INK, 0.025)
 
 
 # A door that swings open on its left side, or on its far side in a wall that runs away from you.

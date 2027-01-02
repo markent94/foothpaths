@@ -585,12 +585,15 @@ func _take_away(thing: Thing) -> void:
 func _after_building() -> void:
 	var closed := rooms.all.size()
 	var finished := rooms.count_with_door()
+	var festive := rooms.rec_rooms().size()
 	rooms.survey(things)
 	if rooms.count_with_door() > finished:
 		told.emit("That makes a room! Put as many beds in it as you like.")
 	elif rooms.all.size() > closed:
 		told.emit("The walls are closed. Now it needs a door.")
 	rooms.share(self)
+	if rooms.rec_rooms().size() > festive:
+		told.emit("Now you have a rec room! Evenings are better in here.")
 	_look_for_a_way_out()
 	rebuilt.emit()
 
@@ -719,7 +722,8 @@ func _chat(p: Person) -> void:
 	elif phase() == Phase.DAY:
 		said.emit(p, Evenings.AFTERWARDS if p.joy > Evenings.LIKED and _rng.randf() < 0.5 else _pick(AT_WORK))
 	else:
-		said.emit(p, _pick(Evenings.AT_PLAY if p.doing == Doing.PLAYING else AT_THE_FIRE))
+		var at_play := Evenings.IN_REC_ROOM if p.doing == Doing.PLAYING and evenings.comfort(self, p.spot) > 1.0 else Evenings.AT_PLAY
+		said.emit(p, _pick(at_play if p.doing == Doing.PLAYING else AT_THE_FIRE))
 
 
 func _pick(lines: Array[String]) -> String:
