@@ -5,3 +5,7 @@
 # Export output
 /build/
 /android/
+
+# What the checks and scripted plays print, and their screenshots
+/tests/out/*
+!/tests/out/.gdignore
