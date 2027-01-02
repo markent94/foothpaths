@@ -50,6 +50,7 @@ const NIGHT_SECONDS := 80.0
 const CYCLE := DAY_SECONDS + DUSK_SECONDS + NIGHT_SECONDS
 
 const YOUR_SPEED := 4.0
+const SCARED_PACE := 1.5  # helpers who run from the dark
 const WEAK_PACE := 0.6  # how fast you walk, and helpers walk and work, while weak
 const REACH := 1.35  # how far you can use things from
 const NEXT_TO := 1.6  # how far apart the middles of two tiles side by side are at most, and a little more
@@ -78,7 +79,7 @@ const FEED_SECONDS := 0.35  # to put one wood on a fire
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 28.0  # how long one wood burns
 const FIRE_LIGHT := 6.5
-const EMBER_LIGHT := 2.2  # a fire with nothing to burn
+const EMBER_LIGHT := 1.0  # a fire with nothing to burn: that keeps nobody safe
 const BEACON_LIGHT := 9.0
 const GLOWCAP_LIGHT := 2.0
 const CANDLE_LIGHT := 1.7  # beside whoever is lost
@@ -171,6 +172,7 @@ func step(dt: float) -> void:
 	if was_day and phase() == Phase.DUSK:
 		for p: Person in helpers + [you]:
 			p.joy = 0.0
+			p.is_scared = false
 	for i in range(_growing.size() - 1, -1, -1):
 		var thing := _growing[i]
 		thing.grow_in -= dt
@@ -332,9 +334,10 @@ func target() -> Variant:
 				closest = _nearness(thing.closest(you.pos))
 				best = thing
 	for p in _company():
-		# A free seat beside someone comes before talking to them, until you sit down yourself.
+		# A free seat beside someone comes before talking to them, until you sit down yourself. And whoever hides in your
+		# house does not keep you from your bed.
 		var sit_first := p.doing == Doing.PLAYING and you.spot != p.spot and chore_to_give(p) < 0 and evenings.free_chair(self, p.spot, you) >= 0
-		if not sit_first and _nearness(p.pos) - PEOPLE_FIRST < closest:
+		if not sit_first and not is_hiding(p) and _nearness(p.pos) - PEOPLE_FIRST < closest:
 			closest = _nearness(p.pos) - PEOPLE_FIRST
 			best = p
 	return best
@@ -703,7 +706,9 @@ func _chat(p: Person) -> void:
 	p.met = true
 	p.face = p.pos.direction_to(you.pos)
 	var lack := p.lack(HELPERS_LOW)
-	if lack == Person.Need.REST and p.bed == null and not p.sleeps_out:
+	if p.is_scared:
+		_tell_of_fright(p)
+	elif lack == Person.Need.REST and p.bed == null and not p.sleeps_out:
 		said.emit(p, BAD_SLEEP)
 	elif lack >= 0:
 		said.emit(p, LACKS[lack])
@@ -800,6 +805,8 @@ func pace(p: Person) -> float:
 func _vigour(p: Person) -> float:
 	if p == you:
 		return WEAK_PACE if p.lack(0.0) >= 0 else 1.0
+	if is_hiding(p):
+		return SCARED_PACE
 	return (WEAK_PACE if p.lack(HELPERS_LOW) >= 0 else 1.0) * (1.0 + Evenings.SPIRIT * minf(p.joy, Evenings.SNUG))
 
 
@@ -816,6 +823,22 @@ func settle_in(p: Person) -> void:
 func bedside(p: Person) -> Vector2:
 	var side := rooms.side_of(self, p.bed) if p.bed != null else p.camp
 	return ways.push_clear(p.bed.centre()) if side == Vector2.INF else side
+
+
+## Whether someone hides from the dark right now, or runs to where they will.
+func is_hiding(p: Person) -> bool:
+	return p.is_scared and phase() == Phase.NIGHT
+
+
+## Where someone hides once the dark has got to them: in the room your bed is in, or by the fire if it is in none.
+func refuge(p: Person) -> Vector2:
+	var room := rooms.at(you.bed.tile) if you.bed != null else null
+	var free := room.tiles.keys().filter(func(tile: Vector2i) -> bool: return not ways.is_solid(tile)) if room != null else []
+	if not free.is_empty():  # away from where you get in and out of bed
+		var yours := bedside(you) - MIDDLE
+		free.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return yours.distance_to(a) > yours.distance_to(b))
+		return Vector2(free[helpers.find(p) % free.size()]) + MIDDLE
+	return home_fire().centre() + Vector2(0.0, 1.3) if home_fire() != null else bedside(p)
 
 
 ## The fire people gather at: the one closest to the stores, if any is close enough.
@@ -877,6 +900,24 @@ func _step_lost(dt: float) -> void:
 
 
 # ---- the dark ----
+
+## The dark has got to a helper: they drop what they gathered, and will not sleep tonight.
+func scare(p: Person) -> void:
+	if p.doing == Doing.ASLEEP:
+		p.pos = bedside(p)
+	p.doing = Doing.STANDING
+	p.is_scared = true
+	p.pack.drop_gathered()
+	p.rest = 0.0
+	p.joy = 0.0
+	_tell_of_fright(p)
+	var is_housed := rooms.at(Vector2i(refuge(p).floor())) != null
+	told.emit("The dark scared %s%s." % [p.name, ", who ran to your house" if is_housed else ""])
+
+
+func _tell_of_fright(p: Person) -> void:
+	said.emit(p, Folk.FRIGHTS[helpers.find(p) % Folk.FRIGHTS.size()])
+
 
 ## The dark has caught you: you come round at home, and what you gathered is gone, and so is a log bundle. Keepsakes are
 ## back in their trunks. Everything else stays with you.

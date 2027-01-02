@@ -52,6 +52,8 @@ static func next(world: World) -> PackedStringArray:
 			return ["Build a fire before dark", "You have %d of the %d wood it takes. Murks come out at night, and they keep away from fire." % [world.have(World.Item.WOOD), Items.cost[World.Item.FIRE][World.Item.WOOD]]]
 		return ["Make a campfire", "Click the workbench beside your door, or press E there, and pick the campfire."]
 	if dark and world.fires.all(func(f: Thing) -> bool: return f.stock == 0 and f.burn == 0.0):
+		if world.helpers.any(func(p: Person) -> bool: return p.bed == null):
+			return ["The fire is down to embers", "Put some wood on it. Without its light the dark gets to everyone who sleeps outside."]
 		return ["The fire is down to embers", "Put some wood on it. Nobody finds their way here without a light."]
 	if world.phase() == World.Phase.DUSK and not world.evenings.spots.is_empty():
 		if not world.rooms.rec_rooms().is_empty():
@@ -59,6 +61,9 @@ static func next(world: World) -> PackedStringArray:
 		return ["The work is done", "Press E at the %s, or click it, to sit down. A good evening makes your lantern burn longer tomorrow." % Items.name[world.evenings.spots[0].item]]
 	if world.phase() == World.Phase.NIGHT:
 		return ["Time for bed", "Stand by your bed and press E. The night is over quickly when you sleep."]
+	for p in world.helpers:
+		if p.is_scared and world.phase_left() > World.DAY_SECONDS * 0.6:
+			return ["%s had a bad night" % p.name, "Murks got to them in the dark, and they did not sleep. %s" % ("Keep the fire burning all night, or make them a bed in a room." if p.bed == null else "Put a campfire or glowcaps along their way to bed.")]
 	for p in world.helpers:
 		if p.chore < 0:
 			return _equip(world, p)

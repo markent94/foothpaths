@@ -16,7 +16,7 @@ func _init(who: Person, world: World) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	position = _who.pos * T
+	position = _who.pos * T + Vector2(sin(_time * 45.0) * 0.8 if _world.is_hiding(_who) else 0.0, 0.0)
 	visible = _who.doing != World.Doing.ASLEEP
 	queue_redraw()
 

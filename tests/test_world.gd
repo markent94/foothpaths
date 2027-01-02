@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --headless --path . -s tests/test_world.gd [-- layout chores ...]
 ## Much quicker is tests/run_all.gd, which runs the parts at the same time, and the scripted plays too.
 
-const PARTS: Array[String] = ["layout", "items", "beacons", "finds", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
+const PARTS: Array[String] = ["layout", "items", "beacons", "finds", "night", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
 	"beds", "stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "crowd", "month1", "month2", "month3"]
 const DT := 1.0 / 30.0
 const Item := World.Item
@@ -61,6 +61,11 @@ func _advance_until(world: World, done: Callable, limit: float) -> bool:
 func _skip_to(world: World, moment: float) -> void:
 	var now := fposmod(world.time, World.CYCLE)
 	world.time += moment - now if moment >= now else World.CYCLE - now + moment
+
+
+func _to_dusk(world: World) -> void:
+	_skip_to(world, World.DAY_SECONDS - 0.5)
+	_advance(world, 1.0)
 
 
 ## Walks you somewhere with the movement keys. Returns false if you get stuck or do not make it.
@@ -436,6 +441,7 @@ func _test_beacons() -> void:
 	_check("without a fire at home they pass by", world.helpers.size() == 2)
 	world.fires[0].stock = World.FIRE_HOLDS
 	_skip_to(world, World.DAY_SECONDS)
+	_advance(world, 10.0)
 	_sleep(world)
 	_check("the next one comes as soon as there is one", world.helpers.size() == 3)
 	world.fires[0].stock = World.FIRE_HOLDS
@@ -566,6 +572,98 @@ func _test_finds() -> void:
 	_check("a right-click takes it back", not world.things.has(tile) and world.you.pack.count(Item.GLOWCAP) == 3)
 	_advance(world, 5.0)
 	_check("and then the lantern burns again", world.oil < 0.5)
+
+
+# At night the dark goes for everyone who is out in it, not just for you.
+func _test_night() -> void:
+	var world := _new(4)
+	_fire(world)
+	_to_dusk(world)
+	_sleep(world)
+	var p := world.helpers[0]
+	p.sleeps_out = true
+	p.chore = Item.STONE
+	var pace := world.pace(p)
+	var fire := world.fires[0]
+	_to_dusk(world)
+	fire.stock = World.FIRE_HOLDS
+	_sleep(world)
+	_check("with a fire burning nobody gets scared", not p.is_scared and p.rest > 0.9)
+
+	# The fire goes out.
+	_walk(world, world.bedside(world.you), 0.2)
+	_to_dusk(world)
+	fire.stock = 0
+	fire.burn = 0.0
+	_advance(world, World.DUSK_SECONDS - 1.0)
+	p.pack.add(Item.STONE)
+	p.joy = 1.0
+	p.barred.append(world.stores)
+	_news.clear()
+	_check("with the fire out the dark gets to them", _advance_until(world, func() -> bool: return p.is_scared, 30.0))
+	_check("but not at once", world.phase_left() < World.NIGHT_SECONDS - Murks.SHY)
+	_check("and you hear about it", _news.size() == 1 and _news[0] == "The dark scared %s, who ran to your house." % p.name)
+	_check("they drop what they had, and the evening is forgotten", p.pack.gathered() == 0 and p.joy == 0.0 and p.rest == 0.0)
+	_check("they run to your house", _advance_until(world, func() -> bool: return p.doing == Doing.SITTING, 15.0) and Planting.HOME.has_point(Vector2i(p.pos.floor())))
+	_advance_until(world, func() -> bool: return world.phase_left() < 2.0, World.NIGHT_SECONDS)
+	_check("and stay there, awake, until morning", p.doing == Doing.SITTING and p.rest == 0.0 and _news.size() == 1)
+	_check("out of your way", p.pos.distance_to(world.bedside(world.you)) > 1.2)
+	p.pos = world.you.pos + Vector2(0.3, 0.0)
+	world.you.face = Vector2.RIGHT
+	_check("they do not keep you from your bed, even right beside it", world.target() == world.you.bed)
+	_check("the dark leaves you alone in there", world.falls == 0)
+	_advance(world, 3.0)
+	_check("in the morning you read why", Hints.next(world)[0] == "%s had a bad night" % p.name)
+	_check("they go back to work", _advance_until(world, func() -> bool: return p.doing == Doing.WORKING, 60.0))
+	_check("but are tired", world.pace(p) < pace * 0.8)
+	_to_dusk(world)
+	fire.stock = World.FIRE_HOLDS
+	_sleep(world)
+	_check("after a good night all is well again", not p.is_scared and p.rest > 0.9)
+
+	# What else keeps the dark off them.
+	for way: String in ["glowcap", "room"]:
+		_skip_to(world, World.DAY_SECONDS - 20.0)
+		_walk(world, world.bedside(world.you), 0.2)
+		if way == "glowcap":
+			_place(world, Kind.GLOWCAP, Vector2i(p.camp.floor()) + Vector2i.LEFT)
+		else:
+			for glowcap: Thing in world.glowcaps.duplicate():
+				world._take_away(glowcap)
+			p.sleeps_out = false
+			var inside := Rect2i(_plot(world, Vector2i(5, 5)) + Vector2i.ONE, Vector2i(3, 3))
+			_room(world, inside)
+			_place(world, Kind.BED, inside.position)
+		_to_dusk(world)
+		fire.stock = World.FIRE_HOLDS
+		_check("they go to bed", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, World.DUSK_SECONDS + 20.0) and (p.bed != null) == (way == "room"))
+		fire.stock = 0
+		fire.burn = 0.0
+		_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.NIGHT_SECONDS)
+		_check("a %s does as well as a fire" % way, not p.is_scared and p.rest > 0.5)
+
+	# While you are away.
+	world = _with_helper(5)
+	world.helpers[0].sleeps_out = true
+	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS - 5.0)
+	world.fires[0].stock = World.FIRE_HOLDS
+	_advance(world, 5.0)
+	world.you.pos = world.hideout
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.NIGHT_SECONDS)
+	_check("they are just as safe while you are away", not world.helpers[0].is_scared)
+
+	# In the dark with no house to run to.
+	world = _with_helper(6)
+	p = world.helpers[0]
+	p.sleeps_out = true
+	world.you.bed = null
+	_check("without your bed they hide by the fire", world.refuge(p).distance_to(world.fires[0].centre()) < 2.0)
+	world.fires[0].stock = 0
+	world.fires[0].burn = 0.0
+	_to_dusk(world)
+	_news.clear()
+	_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
+	_check("and get scared only once a night", p.is_scared and Array(_news).count("The dark scared %s." % p.name) == 1)
 
 
 func _test_chores() -> void:
@@ -920,7 +1018,7 @@ func _test_stranger() -> void:
 	_check("inside its light", p.pos.distance_to(fire.centre()) < 2.0)
 	_check("they greet you", _advance_until(world, func() -> bool: return p.met, 5.0))
 	_check("they go to sleep at night", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, World.DUSK_SECONDS + 20.0))
-	_check("on a bedroll that even embers light", p.bed == null and p.camp.distance_to(fire.centre()) < 3.5 and world.is_lit(p.camp))
+	_check("on a bedroll in the light of the fire", p.bed == null and p.camp.distance_to(fire.centre()) < 3.5 and world.is_lit(p.camp))
 	_sleep(world)
 	_check("the fire lasts until morning", fire.stock >= 0 and world.falls == 0)
 	_check("only one comes", world.helpers.size() == 1)
@@ -1266,8 +1364,12 @@ func _test_stuck() -> void:
 	p.sleeps_out = false
 	_room(world, inside)
 	_place(world, Kind.BED, inside.position)
-	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
-	_advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0)
+	_skip_to(world, World.DAY_SECONDS)
+	world.fires[0].stock = World.FIRE_HOLDS
+	_advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, World.DUSK_SECONDS + 20.0)
+	var light := _place(world, Kind.FIRE, inside.position + Vector2i(-2, 1))  # so that the dark does not get to them out there
+	light.stock = World.FIRE_HOLDS
+	light.glow = 1.0
 	world._take_away(world.things[Vector2i(inside.end.x, inside.position.y)])
 	world._after_building()
 	_check("with a wall gone at night they get up", p.doing != Doing.ASLEEP and p.bed == null)
@@ -1634,6 +1736,7 @@ func _watch_a_day(world: World) -> Array:
 	_walk(world, world.bedside(world.you), 0.2)
 	_skip_to(world, 0.0)
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.CYCLE)
+	world.fires[0].stock = World.FIRE_HOLDS
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.DAY, World.CYCLE)
 	var morning := p.rest
 	var joy := p.joy

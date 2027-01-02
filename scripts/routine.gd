@@ -1,7 +1,7 @@
 class_name Routine
 extends Object
 ## How helpers spend their day: they look after the chore you gave them, bring home what they gathered, sit down together in
-## the evening, and go to bed.
+## the evening, and go to bed. If the dark gets to them at night, they hide in your house until morning.
 
 const SPEED := 2.7
 const EXTRA_ROOM := 2  # how many more pieces they carry once they feel at home
@@ -21,6 +21,11 @@ static func step(world: World, p: Person, dt: float) -> void:
 	if world.phase() != World.Phase.DUSK:
 		p.spot = null
 	if world.phase() == World.Phase.NIGHT:
+		if p.is_scared:
+			if _go(world, p, world.refuge(p), dt, 0.1) or _is_stuck(p):
+				p.doing = World.Doing.SITTING
+				p.face = Vector2.DOWN
+			return
 		if p.doing == World.Doing.ASLEEP:
 			if p.bed != null or p.sleeps_out or p.rest < BEDROLL_REST:
 				p.rest = minf(1.0, p.rest + dt / World.SLEEP_SECONDS)
@@ -74,7 +79,7 @@ static func _open_up(world: World, p: Person) -> void:
 
 # By the fire, or as close to it as they can get.
 static func _sit_down(world: World, p: Person, dt: float) -> void:
-	if p.doing == World.Doing.SITTING and p.route_layout == world.ways.layout:
+	if p.doing == World.Doing.SITTING and p.route_layout == world.ways.layout and p.route_to == _seat(world, p):
 		return
 	if _go(world, p, _seat(world, p), dt, 0.1) or _is_stuck(p):
 		p.doing = World.Doing.SITTING

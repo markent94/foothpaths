@@ -33,6 +33,8 @@ var loves := -1  # the pastime they like most, as a World.Item
 var has_told := false  # do you know which
 var settled := false  # have you two sat down at it together
 var joy := 0.0  # how good their last evening was: 1 for a full one outdoors, and more in a rec room
+var in_the_dark := 0.0  # for how many seconds they have been out in it
+var is_scared := false  # did the dark get to them last night
 var spot: Thing  # the pastime they sit at, or are on their way to
 var chair := 0  # and which of its seats they have
 var route := PackedVector2Array()  # the turns still ahead

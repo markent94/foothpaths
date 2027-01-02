@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --path . --fixed-fps 30 --disable-vsync --resolution 1280x720 -s tests/play.gd -- first
 ## or all of them at once, with the checks, by way of tests/run_all.gd. The screenshots end up in tests/out.
 
-const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away", "beacons", "finds"]
+const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away", "beacons", "finds", "night"]
 const OUT := "res://tests/out/"
 const STEPS := {KEY_W: Vector2.UP, KEY_S: Vector2.DOWN, KEY_A: Vector2.LEFT, KEY_D: Vector2.RIGHT}
 
@@ -885,3 +885,32 @@ func _play_finds() -> void:
 	_note("lantern lasts %.0f s, joy %.2f" % [_world.lantern_lasts(), _world.you.joy])
 	await _wait(func() -> bool: return _world.phase() == World.Phase.NIGHT and _world.phase_left() < World.NIGHT_SECONDS - 4.0, 60.0)
 	await _shot("136_glowcaps_at_night")
+
+
+# A night in which the fire goes out: the dark gets to those who sleep outside, and they hide in your house.
+func _play_night() -> void:
+	_world.store = PackedInt32Array([40, 40, 10, 10])
+	await _two_others()
+	for p in _world.helpers:
+		p.sleeps_out = true
+		p.chore = World.Item.STONE
+	_world.fires[0].stock = 0
+	_world.fires[0].burn = 0.0
+	_world.time += World.DAY_SECONDS + World.DUSK_SECONDS - 6.0 - fposmod(_world.time, World.CYCLE)
+	await _walk(Vector2(15.5, 19.5), 0.3)
+	await _hint("140_embers")
+	await _walk(_world.bedside(_world.you), 0.2)
+	await _wait(func() -> bool: return _world.helpers.all(func(p: Person) -> bool: return p.doing == World.Doing.ASLEEP), 20.0)
+	await _shot("141_asleep_in_the_dark")
+	await _wait(func() -> bool: return _world.helpers[0].is_scared or _world.helpers[1].is_scared, 40.0)
+	await _shot("142_scared")
+	await _wait(func() -> bool: return _world.helpers.all(func(p: Person) -> bool: return p.is_scared and p.doing == World.Doing.SITTING), 40.0)
+	await _hint("143_they_hide")
+	_note("scared %s, at %s" % [_world.helpers.map(func(p: Person) -> bool: return p.is_scared), _world.helpers.map(func(p: Person) -> Vector2: return p.pos)])
+	await _tap(KEY_E)
+	_note("you are doing %d" % _world.you.doing)
+	await _wait(func() -> bool: return _world.you.doing != World.Doing.ASLEEP, 400.0)
+	await _hint("144_morning_after")
+	await _wait(func() -> bool: return _world.phase_left() < World.DAY_SECONDS - 12.0)
+	await _shot("145_tired_at_work")
+	_note("rest %s, paces %s" % [_world.helpers.map(func(p: Person) -> float: return p.rest), _world.helpers.map(func(p: Person) -> float: return _world.pace(p))])

@@ -8,6 +8,7 @@ const MEN: Array[String] = ["Anton", "Bram", "Caspar", "Emil", "Finn", "Gus", "H
 const WOMENS_CUTS: Array[int] = [Person.Cut.BUN, Person.Cut.BRAIDS, Person.Cut.LONG, Person.Cut.CURLS]
 const MENS_CUTS: Array[int] = [Person.Cut.SHORT, Person.Cut.TUFT, Person.Cut.BEARD, Person.Cut.CURLS]
 const HABITS: Array[bool] = [true, false, false, false]  # one in four sleeps outside
+const FRIGHTS: Array[String] = ["Eyes! There were eyes!", "Something touched me!", "I am not sleeping out there!"]
 const SEEN_FIRE := "I saw your fire from the road. May I stay?"
 const SEEN_BEACON := "There was a light over the woods! I had to see who lit it. May I stay?"
 
