@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --path . --fixed-fps 30 --disable-vsync --resolution 1280x720 -s tests/play.gd -- first
 ## or all of them at once, with the checks, by way of tests/run_all.gd. The screenshots end up in tests/out.
 
-const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away"]
+const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away", "beacons"]
 const OUT := "res://tests/out/"
 const STEPS := {KEY_W: Vector2.UP, KEY_S: Vector2.DOWN, KEY_A: Vector2.LEFT, KEY_D: Vector2.RIGHT}
 
@@ -122,7 +122,7 @@ func _wait(until: Callable, limit := 200.0) -> void:
 		await process_frame
 
 
-func _make(number: int, snap := "", many := 1) -> void:
+func _make(item: int, snap := "", many := 1) -> void:
 	await _walk(_world.bench.centre() + Vector2(0.4, 1.0), 0.2)
 	await _face(Vector2.UP)
 	await _tap(KEY_E)
@@ -130,9 +130,14 @@ func _make(number: int, snap := "", many := 1) -> void:
 		await _shot(snap)
 	_note("bench open: %s" % _main._hud.bench.visible)
 	for n in many:
-		await _tap(Workbench.KEYS.keys()[number - 1])
+		await _tap(_bench_key(item))
 	_note("made, in hand: %s, bench open: %s" % [_held(), _main._hud.bench.visible])
 	await _tap(KEY_ESCAPE)
+
+
+# The key that makes something while the workbench is open.
+func _bench_key(item: int) -> Key:
+	return Workbench.KEYS.keys()[Items.cost.keys().find(item)]
 
 
 func _held() -> String:
@@ -208,8 +213,6 @@ func _click(at: Vector2, which := MOUSE_BUTTON_LEFT) -> void:
 
 
 # Draws walls: press, move over there, and let go.
-
-
 func _draw(from: Vector2i, to: Vector2i, snap := "") -> void:
 	await _point(Vector2(from) + World.MIDDLE)
 	await _button(MOUSE_BUTTON_LEFT, true, Vector2(from) + World.MIDDLE)
@@ -232,21 +235,15 @@ func _middle(of: Control) -> Vector2:
 	return of.get_global_rect().get_center()
 
 
-# What you see over the heads of people who lack something, and what they say about it.
-
-
 func _hint(name: String) -> void:
 	_note("HINT %s: %s" % [_main._hud._next_title.text, _main._hud._next_text.text])
 	await _shot(name)
 
 
-func _put(number: int, at: Vector2) -> void:
-	await _make(number)
+func _put(item: int, at: Vector2) -> void:
+	await _make(item)
 	await _walk(at, 0.3)
 	await _click(at + Vector2(0.0, 1.5))
-
-
-# The whole road to a good evening: a follower, a tool, a wish, three pastimes, an evening together, the morning after.
 
 
 func _open_ground(size: Vector2i) -> Vector2i:
@@ -265,8 +262,6 @@ func _open_ground(size: Vector2i) -> Vector2i:
 
 
 # What a room is built with: walls drawn from inside it, and a door in its south wall.
-
-
 func _build_room(inside: Rect2i, snap := "") -> void:
 	await _walk(Rect2(inside).get_center(), 0.2)
 	await _take(World.Item.WALL)
@@ -275,10 +270,8 @@ func _build_room(inside: Rect2i, snap := "") -> void:
 
 
 # The first morning with two others: a village with no beds for them.
-
-
 func _two_others() -> void:
-	await _put(1, Vector2(18.5, 21.0))
+	await _put(World.Item.FIRE, Vector2(18.5, 21.0))
 	_world.fires[0].stock = 6
 	_world.time = World.DAY_SECONDS
 	await _wait(func() -> bool: return not _world.helpers.is_empty())
@@ -292,18 +285,6 @@ func _two_others() -> void:
 	for k in 2:
 		_world.helpers[k].met = true
 		_world.helpers[k].chore = [World.Item.WOOD, World.Item.FOOD][k]
-
-
-# Two people and a room for both of them, drawn with the mouse.
-
-
-# A rec room, drawn with the mouse, and an evening in it with two others.
-
-
-# Buttons that stay down: chopping, clearing a row of walls, and thinking better of a drawing.
-
-
-# A path to the pond and a floor in your house, and taking some of it up again.
 
 
 # ---- the plays ----
@@ -336,7 +317,7 @@ func _play_first() -> void:
 	await _shot("01_start")
 	await _gather(World.Kind.TREE, 8, "02_chop")
 	_note("8 wood")
-	await _make(1, "03_bench")
+	await _make(World.Item.FIRE, "03_bench")
 	await _shot("04_bundle")
 	await _walk(Vector2(16.5, 22.5), 0.3)
 	await _point(Vector2(18.5, 22.5))
@@ -354,7 +335,7 @@ func _play_first() -> void:
 	await _put_away()
 	await _gather(World.Kind.ROCK, 4)
 	await _gather(World.Kind.TREE, 4)
-	await _make(3)
+	await _make(World.Item.AXE)
 	await _shot("09_axe_in_hand")
 	await _put_away()
 	await _gather(World.Kind.TREE, 3, "10_chop_with_axe")
@@ -381,7 +362,7 @@ func _play_second() -> void:
 	for i in 20:
 		await process_frame
 	_world.store = PackedInt32Array([7, 7, 20, 10])
-	await _make(1)
+	await _make(World.Item.FIRE)
 	await _walk(Vector2(16.5, 22.5), 0.3)
 	await _click(Vector2(17.5, 22.5))
 	_world.fires[0].stock = 6
@@ -394,8 +375,8 @@ func _play_second() -> void:
 	await _walk(bram.pos, 1.0)
 	await _tap(KEY_E)
 	await _shot("14_talk")
-	await _make(3)
-	await _make(5)
+	await _make(World.Item.AXE)
+	await _make(World.Item.BUCKET)
 	await _take(World.Item.AXE)
 	await _walk(bram.pos, 1.0)
 	await _shot("15_give")
@@ -407,7 +388,7 @@ func _play_second() -> void:
 	await _take(World.Item.BUCKET)
 	await _walk(bram.pos, 1.0)
 	await _shot("17_swap")
-	await _make(2)
+	await _make(World.Item.LANTERN)
 	await _walk(Vector2(41.5, 20.5))
 	await _walk(_world.ways.route(_world.you.pos, _world.hideout)[3], 0.5)
 	await _walk(_world.hideout, 1.0)
@@ -459,8 +440,8 @@ func _play_extras() -> void:
 	_note("clicked the walls, in hand: %s, bench open %s" % [_held(), hud.bench.visible])
 	await _mouse(Vector2(640, 40), MOUSE_BUTTON_LEFT)
 	_note("a click beside it closes it: %s, and builds nothing: %s" % [not hud.bench.visible, _world.rooms.pieces.size() == 14])
-	for n in [3, 4, 5, 6, 2]:
-		await _make(n)
+	for item: int in [World.Item.AXE, World.Item.BASKET, World.Item.BUCKET, World.Item.PICK, World.Item.LANTERN]:
+		await _make(item)
 	await _shot("35_all_tools")
 	await _walk(Vector2(40.5, 20.5), 0.5)
 	await _walk(_world.hideout, 9.0)
@@ -476,9 +457,10 @@ func _play_extras() -> void:
 	_note("paused %s" % _main._paused)
 
 
+# What you see over the heads of people who lack something, and what they say about it.
 func _play_state() -> void:
 	_world.store = PackedInt32Array([9, 9, 30, 20])
-	await _make(1)
+	await _make(World.Item.FIRE)
 	await _walk(Vector2(16.5, 22.5), 0.3)
 	await _click(Vector2(17.5, 22.5))
 	_world.fires[0].stock = 6
@@ -514,9 +496,10 @@ func _play_state() -> void:
 	_note("%s lacks %d" % [p.name, p.lack(World.HELPERS_LOW)])
 
 
+# The whole road to a good evening: a follower, a tool, a wish, three pastimes, an evening together, the morning after.
 func _play_evening() -> void:
 	_world.store = PackedInt32Array([20, 20, 60, 20])
-	await _put(1, Vector2(18.5, 22.5))
+	await _put(World.Item.FIRE, Vector2(18.5, 22.5))
 	_world.fires[0].stock = 6
 	_world.time = World.DAY_SECONDS
 	await _wait(func() -> bool: return not _world.helpers.is_empty())
@@ -525,7 +508,7 @@ func _play_evening() -> void:
 	await _wait(func() -> bool: return _world.you.doing != World.Doing.ASLEEP, 400.0)
 	var p: Person = _world.helpers[0]
 	await _walk(p.pos, 1.0)
-	await _make(3)
+	await _make(World.Item.AXE)
 	await _walk(p.pos, 0.9)
 	await _tap(KEY_E)
 	await _wait(func() -> bool: return false, 5.0)
@@ -540,14 +523,14 @@ func _play_evening() -> void:
 	await _face(Vector2.UP)
 	await _tap(KEY_E)
 	await _shot("53_bench")
-	await _tap(KEY_BRACKETRIGHT)
+	await _tap(_bench_key(World.Item.FLOWERS))
 	_note("key ], in hand: %s" % _held())
 	await _walk(Vector2(21.5, 21.5), 0.3)
 	await _point(Vector2(21.5, 23.0))
 	await _shot("54_site")
 	await _click(Vector2(21.5, 23.0))
-	await _put(12, Vector2(21.5, 25.0))
-	await _put(13, Vector2(17.0, 25.0))
+	await _put(World.Item.GAMES, Vector2(21.5, 25.0))
+	await _put(World.Item.DRUM, Vector2(17.0, 25.0))
 	_note("pastimes %d" % _world.evenings.spots.size())
 	await _walk(_world.evenings.spots[0].centre(), 1.0)
 	await _point(_world.evenings.spots[0].centre())
@@ -578,13 +561,14 @@ func _play_evening() -> void:
 	_note("lantern lasts %.0f s, %s has %d slots, falls %d" % [_world.lantern_lasts(), p.name, p.pack.slots.size(), _world.falls])
 
 
+# Two people and a room for both of them, drawn with the mouse.
 func _play_rooms() -> void:
 	_world.store = PackedInt32Array([20, 20, 60, 30])
 	await _two_others()
 	for p in _world.helpers:
 		p.sleeps_out = false
 	await _hint("71_morning")
-	await _make(8, "", 3)
+	await _make(World.Item.WALL, "", 3)
 	await _walk(_world.bench.centre() + Vector2(0.4, 1.0), 0.2)
 	await _face(Vector2.UP)
 	await _tap(KEY_E)
@@ -602,7 +586,7 @@ func _play_rooms() -> void:
 	await _shot("76_take_back")
 	await _click(Vector2(inside.position) + Vector2(1.5, 3.5), MOUSE_BUTTON_RIGHT)
 	_note("shut in %s, in hand %s" % [_world.shut_in, _held()])
-	await _make(9)
+	await _make(World.Item.DOOR)
 	await _walk(Vector2(inside.position) + Vector2(1.5, 5.0), 0.3)
 	await _point(Vector2(inside.position) + Vector2(2.4, 4.0))
 	await _hint("77_door_snaps")
@@ -612,7 +596,7 @@ func _play_rooms() -> void:
 	await _click(Vector2(inside.position) + Vector2(1.5, 3.5))
 	_note("rooms with a door %d" % _world.rooms.count_with_door())
 	await _hint("78_room")
-	await _make(11, "", 2)
+	await _make(World.Item.BED, "", 2)
 	await _walk(Vector2(inside.position) + Vector2(1.5, 2.3), 0.2)
 	for k in [0, 3]:
 		await _point(Vector2(inside.position) + Vector2(k + 0.5, 1.0))
@@ -632,6 +616,7 @@ func _play_rooms() -> void:
 	_note("asleep in bed: %s, falls %d" % [_world.helpers.map(func(p: Person) -> bool: return p.pos == p.bed.centre()), _world.falls])
 
 
+# A rec room, drawn with the mouse, and an evening in it with two others.
 func _play_rec() -> void:
 	_world.store = PackedInt32Array([20, 20, 90, 40])
 	await _two_others()
@@ -642,17 +627,17 @@ func _play_rec() -> void:
 		_world.helpers[k].loves = [World.Item.DRUM, World.Item.GAMES][k]
 	_world.you.pack.add(World.Item.LANTERN)
 	var inside := Rect2i(_open_ground(Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
-	await _make(8)
+	await _make(World.Item.WALL)
 	await _build_room(inside, "90_too_few")
 	await _walk(Vector2(inside.end) + Vector2(1.5, 1.5), 0.3)
-	await _make(8, "", 2)
-	await _make(9)
+	await _make(World.Item.WALL, "", 2)
+	await _make(World.Item.DOOR)
 	await _build_room(inside, "91_the_rest")
 	await _take(World.Item.DOOR)
 	await _click(Vector2(inside.position) + Vector2(1.5, 4.5))
 	_note("rooms with a door %d, pack %s" % [_world.rooms.count_with_door(), _world.you.pack.slots])
-	await _make(12)
-	await _make(13)
+	await _make(World.Item.GAMES)
+	await _make(World.Item.DRUM)
 	await _walk(Vector2(inside.position) + Vector2(0.5, 3.5), 0.2)
 	await _take(World.Item.GAMES)
 	await _point(Vector2(inside.position) + Vector2(1.5, 0.5))
@@ -676,6 +661,7 @@ func _play_rec() -> void:
 	_note("joy: you %.2f, them %s, lantern lasts %.0f s, falls %d" % [_world.you.joy, _world.helpers.map(func(p: Person) -> float: return p.joy), _world.lantern_lasts(), _world.falls])
 
 
+# Buttons that stay down: chopping, clearing a row of walls, and thinking better of a drawing.
 func _play_held() -> void:
 	await _rate("meadow, nothing in hand")
 	var tree := _nearest(World.Kind.TREE)
@@ -691,7 +677,7 @@ func _play_held() -> void:
 	await _wait(func() -> bool: return false, 2.0)
 	_note("after letting go: %d more" % (_world.you.pack.count(World.Item.WOOD) - wood))
 	_world.store = PackedInt32Array([9, 9, 30, 20])
-	await _make(8, "", 2)
+	await _make(World.Item.WALL, "", 2)
 	var plot := _open_ground(Vector2i(8, 3))
 	await _walk(Vector2(plot) + Vector2(4.0, 2.5), 0.3)
 	await _draw(plot, plot + Vector2i(7, 0))
@@ -717,12 +703,13 @@ func _play_held() -> void:
 	await _rate("edge of the woods, walls in hand")
 
 
+# A path to the pond and a floor in your house, and taking some of it up again.
 func _play_floors() -> void:
 	_world.store = PackedInt32Array([20, 20, 60, 40])
 	await _two_others()
 	_world.helpers[0].chore = World.Item.WATER
-	await _make(10, "", 1)
-	await _make(7, "", 3)
+	await _make(World.Item.PLANKS, "", 1)
+	await _make(World.Item.PAVING, "", 3)
 	await _walk(_world.bench.centre() + Vector2(0.4, 1.0), 0.2)
 	await _face(Vector2.UP)
 	await _tap(KEY_E)
@@ -769,13 +756,13 @@ func _play_away() -> void:
 	_world.store = PackedInt32Array([20, 20, 60, 40])
 	await _two_others()
 	_world.helpers[0].chore = World.Item.WATER
-	await _make(7, "", 2)
+	await _make(World.Item.PAVING, "", 2)
 	await _walk(Vector2(18.5, 22.0), 0.3)
 	await _draw(Vector2i(18, 20), Vector2i(18, 26), "110_path_down")
 	await _draw(Vector2i(17, 26), Vector2i(14, 26), "111_path_along")
-	for n: int in [3, 6, 2, 12]:
-		await _make(n)
-	await _make(8, "", 2)
+	for item: int in [World.Item.AXE, World.Item.PICK, World.Item.LANTERN, World.Item.GAMES]:
+		await _make(item)
+	await _make(World.Item.WALL, "", 2)
 	_note("pack %s" % [_world.you.pack.slots])
 	await _walk(_world.stores.centre() + Vector2(-1.0, 0.0), 0.2)
 	await _point(_world.stores.centre())
@@ -791,8 +778,8 @@ func _play_away() -> void:
 	await _click(_world.bench.centre())
 	await _shot("114_take_out")
 	_note("bench open: %s, in hand: %s" % [_main._hud.bench.visible, _held()])
-	await _tap(KEY_6)
-	await _tap(KEY_8)
+	await _tap(_bench_key(World.Item.PICK))
+	await _tap(_bench_key(World.Item.WALL))
 	_note("taken out: %s, still put away %s" % [_world.you.pack.slots, _world.kept])
 	await _tap(KEY_ESCAPE)
 	var p := _world.helpers[0]
@@ -800,3 +787,42 @@ func _play_away() -> void:
 	await _walk(Vector2(20.5, 23.5), 0.3)
 	await _wait(func() -> bool: return p.doing == World.Doing.WALKING and _world.floors.has(Vector2i(p.pos.floor())), 60.0)
 	await _shot("115_on_the_path")
+
+
+# The old beacons in the woods: finding one, lighting it, and everyone that their light brings.
+func _play_beacons() -> void:
+	_world.store = PackedInt32Array([40, 40, 60, 20])
+	await _two_others()
+	_world.add(World.Kind.DRUM, Vector2i(21, 24))
+	_world.add(World.Kind.GAMES, Vector2i(15, 23))
+	await _make(World.Item.LANTERN)
+	await _make(World.Item.LOGS, "120_bench")
+	var beacon := _world.beacons[0]
+	await _walk(beacon.centre() + Vector2(1.6, 2.2), 0.3)
+	await _take(World.Item.LANTERN)
+	await _hint("121_cold_beacon")
+	await _walk(beacon.centre() + Vector2(0.6, 1.0), 0.2)
+	await _point(beacon.centre() + Vector2(0.0, -0.8))
+	await _shot("122_light_it")
+	await _click(beacon.centre() + Vector2(0.0, -0.8))
+	await _wait(func() -> bool: return beacon.glow > 0.3)
+	await _shot("123_catches")
+	await _wait(func() -> bool: return beacon.glow == 1.0)
+	await _hint("124_burns")
+	_note("lit %d, log bundles left %d" % [_world.lit_beacons(), _world.you.pack.count(World.Item.LOGS)])
+	await _walk(_world.beacons[1].centre() + Vector2(1.6, 2.2), 0.3)
+	await _hint("125_next_one")
+	await _rate("by the second beacon")
+	await _wait(func() -> bool: return _world.oil < 0.9)
+	_note("oil at the second beacon %.2f, falls %d" % [_world.oil, _world.falls])
+	_world.you.pos = Vector2(18.5, 24.0)
+	for k in 3:
+		_world.beacons[k].is_lit = true
+		_world.fires[0].stock = 6
+		_world.time = World.DAY_SECONDS + World.CYCLE * (_world.day() if _world.phase() == World.Phase.NIGHT or k > 0 else _world.day() - 1)
+		await _wait(func() -> bool: return _world.helpers.size() == 3 + k, 30.0)
+		_world.helpers[-1].chore = [World.Item.WATER, World.Item.STONE, World.Item.FOOD][k]
+		_note("came: %s, knack %s" % [_world.helpers[-1].name, Items.name[_world.helpers[-1].knack]])
+	await _wait(func() -> bool: return _world.phase_left() < 25.0, 60.0)
+	await _hint("126_five_at_home")
+	_note("people %d, needs %s" % [_world.helpers.size(), _world.you.needs])

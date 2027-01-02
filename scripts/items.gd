@@ -65,6 +65,10 @@ const ALL := {
 		name = "stone path", about = "Draw it where people walk. Everyone is much faster on it.",
 		cost = {World.Item.STONE: 2}, batch = 8, is_floor = true,
 	},
+	World.Item.LOGS: {
+		name = "log bundle", about = "Lights an old beacon in the woods. It burns for good.",
+		cost = {World.Item.WOOD: 12},
+	},
 	World.Item.WALL: {
 		name = "wall", about = "Draw a room with the mouse, from corner to corner.",
 		cost = {World.Item.WOOD: 4, World.Item.STONE: 2}, batch = 8,

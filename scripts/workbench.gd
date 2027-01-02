@@ -7,7 +7,7 @@ signal chosen(item: int)
 const KEYS := {  # in the order of Items.cost, and what stands on them
 	KEY_1: "1", KEY_2: "2", KEY_3: "3", KEY_4: "4", KEY_5: "5", KEY_6: "6",
 	KEY_7: "7", KEY_8: "8", KEY_9: "9", KEY_0: "0", KEY_MINUS: "-", KEY_EQUAL: "=",
-	KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]",
+	KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]", KEY_BACKSLASH: "\\",
 }
 
 
@@ -80,11 +80,11 @@ func _init(world: World) -> void:
 	var columns := GridContainer.new()  # what you work with on the left, and what makes a home on the right
 	columns.columns = 2
 	columns.add_theme_constant_override("h_separation", 8)
-	columns.add_theme_constant_override("v_separation", 5)
+	columns.add_theme_constant_override("v_separation", 3)
 	lines.add_child(columns)
 	var items := Items.cost.keys()
 	@warning_ignore("integer_division")
-	var half := items.size() / 2
+	var half := (items.size() + 1) / 2
 	for k in items.size():
 		@warning_ignore("integer_division")
 		var which := k / 2 + k % 2 * half

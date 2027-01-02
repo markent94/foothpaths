@@ -15,7 +15,7 @@ static func step(world: World, p: Person, dt: float) -> void:
 		p.barred.clear()
 	if not p.met and world.you.doing != World.Doing.ASLEEP and p.pos.distance_to(world.you.pos) < 3.0:
 		p.met = true
-		world.said.emit(p, "I saw your fire from the road. May I stay?")
+		world.said.emit(p, p.hello)
 	if p.doing in [World.Doing.WALKING, World.Doing.WORKING]:
 		p.rest = maxf(0.0, p.rest - dt / World.AWAKE_SECONDS)
 	if world.phase() != World.Phase.DUSK:

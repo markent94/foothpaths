@@ -92,6 +92,13 @@ static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 			_shape(on, _points(at, u, [0.08, 0.16, 0.92, 0.16, 0.92, 0.84, 0.08, 0.84]), Look.PATH)
 			for stone: Array in [[0.15, 0.22, 0.48, 0.2, 0.5, 0.48, 0.14, 0.46], [0.56, 0.22, 0.86, 0.24, 0.85, 0.5, 0.57, 0.48], [0.14, 0.54, 0.4, 0.55, 0.42, 0.79, 0.16, 0.78], [0.49, 0.56, 0.86, 0.57, 0.84, 0.78, 0.5, 0.79]]:
 				_shape(on, _points(at, u, stone), Look.ROCK_LIGHT)
+		World.Item.LOGS:
+			for log: Vector2 in [Vector2(0.3, 0.36), Vector2(0.18, 0.62), Vector2(0.42, 0.62)]:
+				on.draw_line(at + log * u, at + (log + Vector2(0.42, -0.1)) * u, EDGE, 0.28 * u, true)
+				on.draw_line(at + log * u, at + (log + Vector2(0.42, -0.1)) * u, Look.LOG, 0.22 * u, true)
+				on.draw_circle(at + log * u, 0.14 * u, EDGE)
+				on.draw_circle(at + log * u, 0.11 * u, Look.CUT)
+			on.draw_line(at + Vector2(0.62, 0.12) * u, at + Vector2(0.7, 0.72) * u, Look.CREAM, 0.07 * u, true)
 		World.Item.GAMES:
 			_shape(on, _points(at, u, [0.1, 0.12, 0.9, 0.12, 0.9, 0.88, 0.1, 0.88]), Look.CREAM)
 			for k in 9:

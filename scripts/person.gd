@@ -27,6 +27,7 @@ var sleeps_out := false  # they would rather lie under the open sky, and sleep a
 var has_refused := false  # have they told you so
 var goal: Thing  # what they are on their way to gather from
 var barred: Array[Thing] = []  # what they found no way to, until something changes
+var hello := ""  # what they say when they first see you
 var met := false  # have you two spoken yet
 var loves := -1  # the pastime they like most, as a World.Item
 var has_told := false  # do you know which

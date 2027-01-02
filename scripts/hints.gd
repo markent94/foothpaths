@@ -17,6 +17,15 @@ static func next(world: World) -> PackedStringArray:
 			return ["Too dark in here", "Murks live in these woods, and they will catch you without a light. Make a lantern first."]
 		if world.lost != null:
 			return ["Follow the voice", "Someone is calling. Your lantern burns for about %d seconds, so turn back at half." % world.lantern_lasts()]
+		for beacon in world.beacons:
+			if beacon.is_lit and beacon.centre().distance_to(you.pos) < World.BEACON_LIGHT and world.lit_beacons() < world.beacons.size():
+				return ["A light in the woods", "You are safe here, and your lantern fills up beside the beacon. Another one in these woods is still cold."]
+			if not beacon.is_lit and beacon.centre().distance_to(you.pos) < 7.0:
+				if you.pack.count(World.Item.LOGS) == 0:
+					return ["An old beacon", "It has been cold for years. With a log bundle it would burn again. You make one at the workbench, from %d wood." % Items.cost[World.Item.LOGS][World.Item.WOOD]]
+				return ["Light the beacon", "Press E at it, or click it. It will burn for good, and murks never step into its light."]
+		if world.lit_beacons() < world.beacons.size() and you.pack.count(World.Item.LOGS) > 0:
+			return ["Find the next beacon", "They all stand along the way east. Your lantern burns for about %d seconds, and fills up again beside every beacon that burns." % world.lantern_lasts()]
 	if you.needs[World.Item.FOOD] == 0.0 or you.needs[World.Item.WATER] == 0.0:
 		return ["You are %s" % ("starving" if you.needs[World.Item.FOOD] == 0.0 else "parched"), "You walk much slower like this. Berries grow on bushes, and the pond is south-west of your house. You eat and drink on your own."]
 	if you.pack.count(World.Item.DOOR) > 0:
@@ -75,7 +84,13 @@ static func next(world: World) -> PackedStringArray:
 		return ["Build a rec room", "Two pastimes in one room make evenings much better. Draw one that is 3 by 4 inside: that takes 3 batches of walls, and a door."]
 	if world.floors.is_empty():
 		return ["Lay a path", "The trails in the grass show where people walk most. Lay a stone path there, and everyone is half again as fast on it."]
-	return ["Everyone is home", "You have a fire, a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
+	if world.lit_beacons() < world.beacons.size():
+		if you.pack.count(World.Item.LOGS) == 0:
+			return ["Make a log bundle", "It lights an old beacon in the woods. Each one that burns brings someone new."]
+		if world.lit_beacons() == 0:
+			return ["Light an old beacon", "Take the log bundle into the woods. The first beacon stands in the clearing where you found the lost one."]
+		return ["Light the next beacon", "Take the log bundle along the way east. Your lantern fills up beside every one that burns."]
+	return ["Everyone is home", "The old beacons burn, and you have a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 
 # How to get someone to work who has no chore yet.

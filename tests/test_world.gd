@@ -4,8 +4,8 @@ extends SceneTree
 ##   godot --headless --path . -s tests/test_world.gd [-- layout chores ...]
 ## Much quicker is tests/run_all.gd, which runs the parts at the same time, and the scripted plays too.
 
-const PARTS: Array[String] = ["layout", "items", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
-	"beds", "stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "month1", "month2", "month3"]
+const PARTS: Array[String] = ["layout", "items", "beacons", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
+	"beds", "stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "crowd", "month1", "month2", "month3"]
 const DT := 1.0 / 30.0
 const Item := World.Item
 const Kind := World.Kind
@@ -292,8 +292,12 @@ func _test_layout() -> void:
 		for k in way.size() - 1:
 			long += way[k].distance_to(way[k + 1])
 		wander = Vector2(minf(wander.x, long), maxf(wander.y, long))
-	_check("every map has at least 6 of each source in the meadow", enough)
-	_check("sources and the lost one can be walked to on 60 maps", reachable)
+		for beacon in world.beacons:
+			way = world.ways.route(world.you.pos, beacon.centre())
+			reachable = reachable and way[-1].distance_to(beacon.centre()) < World.REACH
+		enough = enough and world.beacons.size() == 3
+	_check("every map has at least 6 of each source in the meadow, and 3 beacons in the woods", enough)
+	_check("sources, beacons and the lost one can be walked to on 60 maps", reachable)
 	print("   way to the lost one: %.0f to %.0f tiles" % [wander.x, wander.y])
 	var one := World.new(3)
 	var other := World.new(3)
@@ -320,6 +324,116 @@ func _test_items() -> void:
 	for item: int in Items.becomes:
 		_check("what stands there is the %s you set down" % Items.name[item], world.add(Items.becomes[item], Vector2i(20, 22)).item == item)
 	_check("and a tree is not yours to take", _nearest(world, Kind.TREE).item == -1)
+
+
+# The old beacons in the woods: lighting them, what their light is good for, and who it brings.
+func _test_beacons() -> void:
+	var made_it := {}  # with the lantern still burning
+	for lit: bool in [true, false]:
+		made_it[lit] = 0
+		for map_seed in 12:
+			var world := _new(map_seed)
+			world.you.pack.add(Item.LANTERN)
+			for k in 2:
+				world.beacons[k].is_lit = lit
+			_walk(world, world.beacons[2].centre() + Vector2.DOWN, 0.5, 120.0)
+			_walk(world, Vector2(20.5, 21.5), 0.5, 120.0)
+			made_it[lit] += int(world.falls == 0 and world.oil > 0.0)
+	print("   to the furthest beacon and back on one lantern: %d of 12 past lit beacons, %d of 12 past cold ones" % [made_it[true], made_it[false]])
+	_check("lit beacons take you to the far end of the woods and back", made_it[true] == 12)
+	_check("without them your lantern goes out on the way", made_it[false] == 0)
+
+	var world := _new(3)
+	var beacon := world.beacons[0]
+	var beside := beacon.centre() + Vector2(0.0, 1.0)
+	world.you.pack.add(Item.LANTERN)
+	_check("a cold beacon gives no light", not world.is_lit(beacon.centre() + Vector2(4.0, 0.0)))
+	_walk(world, beside, 0.2)
+	_click(world, beacon.centre())
+	_check("and it stays cold without a log bundle", not beacon.is_lit and world.prompt(beacon) == ["Needs a log bundle", false])
+	_make(world, Item.LOGS)
+	_check("with one a click lights it", _click(world, beacon.centre()) and beacon.is_lit and world.you.pack.count(Item.LOGS) == 0)
+	_check("once only", not world.usable(beacon))
+	world.oil = 0.2
+	_advance(world, 5.0)
+	_check("it lights the clearing", world.is_lit(beacon.centre() + Vector2(7.0, 0.0)))
+	_check("and fills your lantern", world.oil == 1.0)
+	_right_click(world, beacon.centre())
+	_check("it is not yours to take", world.things[beacon.tile] == beacon)
+	world.you.pack.slots.fill(Pack.EMPTY)
+	world.lost = null  # who has a little light of their own
+	_advance(world, 40.0)
+	_check("the murks keep away from you there, even without a lantern", world.falls == 0)
+	_skip_to(world, World.DAY_SECONDS - 1.0)
+	_advance(world, World.CYCLE)
+	_check("it burns for good", beacon.is_lit and world.is_lit(beacon.centre() + Vector2(7.0, 0.0)))
+	world.you.pos = world.beacons[1].centre() + Vector2(1.0, 1.0)
+	_check("beside a cold one they catch you", _advance_until(world, func() -> bool: return world.falls == 1, 40.0))
+
+	world = _with_helper(4)
+	var lines: Array[String] = []
+	world.said.connect(func(_who: Person, line: String) -> void: lines.append(line))
+	for k in 2:
+		world.beacons[k].is_lit = true
+	world.fires[0].stock = World.FIRE_HOLDS
+	_check("nobody comes by day, even to a beacon", not _advance_until(world, func() -> bool: return world.helpers.size() > 1, 60.0))
+	_skip_to(world, World.DAY_SECONDS)
+	_check("someone comes at dusk", _advance_until(world, func() -> bool: return world.helpers.size() == 2, 15.0))
+	_check("because of the beacon", _news[-1] == "Someone has seen the beacon.")
+	_walk(world, Vector2(17.5, 23.5), 0.3)
+	_check("and tells you so", _advance_until(world, func() -> bool: return Folk.SEEN_BEACON in lines, 30.0))
+	_sleep(world)
+	_check("two beacons do not bring two people in one night", world.helpers.size() == 2)
+	world.fires[0].stock = 0
+	world.fires[0].burn = 0.0
+	world.fires[0].glow = 0.0
+	_skip_to(world, World.DAY_SECONDS)
+	_sleep(world)
+	_check("without a fire at home they pass by", world.helpers.size() == 2)
+	world.fires[0].stock = World.FIRE_HOLDS
+	_skip_to(world, World.DAY_SECONDS)
+	_sleep(world)
+	_check("the next one comes as soon as there is one", world.helpers.size() == 3)
+	world.fires[0].stock = World.FIRE_HOLDS
+	_skip_to(world, World.DAY_SECONDS)
+	_sleep(world)
+	_check("and then it is one for every beacon", world.helpers.size() == 3)
+
+	# What to do next, once there is nothing left to do at home.
+	world = _with_helper(4)
+	world.lost = null
+	world.helpers[0].sleeps_out = true
+	world.helpers[0].settled = true
+	world.helpers[0].chore = Item.WOOD
+	world.store = PackedInt32Array([20, 20, 20, 20])
+	world.fires[0].stock = World.FIRE_HOLDS
+	var inside := Rect2i(_plot(world, Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
+	_room(world, inside)
+	for down: int in [0, 2]:
+		_place(world, Kind.DRUM, inside.position + Vector2i(1, down))
+	world.lay(Item.PAVING, Vector2i(18, 21))
+	world.you.pack.slots.fill(Pack.EMPTY)
+	world.you.pack.add(Item.LANTERN)
+	var home := world.you.pos
+	var wanted := ["Make a log bundle", "Light an old beacon", "Find the next beacon", "Light the beacon", "A light in the woods", "An old beacon", "Light the next beacon", "Everyone is home"]
+	var shown := [Hints.next(world)[0]]
+	world.you.pack.add(Item.LOGS)
+	shown.append(Hints.next(world)[0])
+	world.you.pos = Vector2(World.GLOOM_TO, 20.5)
+	shown.append(Hints.next(world)[0])
+	world.you.pos = world.beacons[0].centre() + Vector2(0.0, 1.0)
+	shown.append(Hints.next(world)[0])
+	world._light_beacon(world.beacons[0])
+	shown.append(Hints.next(world)[0])
+	world.you.pos = world.beacons[1].centre() + Vector2(0.0, 1.0)
+	shown.append(Hints.next(world)[0])
+	world.you.pos = home
+	world.you.pack.add(Item.LOGS)
+	shown.append(Hints.next(world)[0])
+	for far_one in world.beacons.slice(1):
+		far_one.is_lit = true
+	shown.append(Hints.next(world)[0])
+	_check("the hints take you from one beacon to the next: %s" % [shown], shown == wanted)
 
 
 func _test_chores() -> void:
@@ -514,7 +628,10 @@ func _test_mouse() -> void:
 	world.you.pos = middle
 	_make(world, Item.FIRE)
 	world.building.aim = middle + Vector2(20.0, 0.0)
-	_check("nothing goes further than your arm reaches", world.building.site(world) == Vector2i((middle + Vector2(Building.ARM, 0.0)).floor()))
+	var far := Vector2i((middle + Vector2(Building.ARM, 0.0)).floor())
+	if world.things.has(far):
+		world._take_away(world.things[far])
+	_check("nothing goes further than your arm reaches", world.building.site(world) == far)
 	_click(world, middle + Vector2(1.9, -1.9))
 	_check("things go where you point, wherever you look", world.fires.size() == 1 and world.fires[0].tile == plot + Vector2i(4, 0) and world.held() == -1)
 	world.fires[0].stock = 4
@@ -1171,18 +1288,19 @@ func _test_floors() -> void:
 	_check("you walk half again as fast on it", absf(took[true] / took[false] - Ways.FLOOR_PACE) < 0.05)
 	var brought := {}
 	for paved: bool in [false, true]:
-		world = _with_helper(4)
-		var p := world.helpers[0]
-		p.sleeps_out = true
-		p.chore = Item.WATER
-		if paved:  # a path right where they walk
-			for k in 2400:
-				world.step(DT)
-				if p.pack.gathered() > 0 or p.doing == Doing.WALKING:
-					world.lay(Item.PAVING, Vector2i(p.pos.floor()))
-		var day := _watch_a_day(world)
-		brought[paved] = day[2]
-		print("   %s: %d water in a day, %d tiles laid" % ["with a path" if paved else "without", day[2], world.floors.size()])
+		brought[paved] = 0
+		for map_seed: int in [2, 3, 4]:  # they carry four at a time, so one map alone may not show it
+			world = _with_helper(map_seed)
+			var p := world.helpers[0]
+			p.sleeps_out = true
+			p.chore = Item.WATER
+			if paved:  # a path right where they walk
+				for k in 2400:
+					world.step(DT)
+					if p.pack.gathered() > 0 or p.doing == Doing.WALKING:
+						world.lay(Item.PAVING, Vector2i(p.pos.floor()))
+			brought[paved] += _watch_a_day(world)[2]
+		print("   %s: %d water in a day on three maps" % ["with a path" if paved else "without", brought[paved]])
 	_check("a path where they walk gets more done", brought[true] > brought[false])
 
 	# Someone who follows you keeps up.
@@ -1363,6 +1481,10 @@ func _test_folk() -> void:
 	_check("every name and every knack turns up", names.size() == Folk.WOMEN.size() + Folk.MEN.size() and knacks.size() == 4)
 	_check("people rarely look the same", looks.size() > 250)
 	_check("two people never share a name, a coat or a knack, nor wear your coat", apart)
+	var folk := Folk.new(RandomNumberGenerator.new())
+	var crowd: Array = range(40).map(func(_k: int) -> Person: return folk.meet(Vector2.ZERO))
+	_check("however many come, everyone has a name, a coat and a knack", crowd.all(func(p: Person) -> bool: return p.name != "" and p.coat > 0 and p.knack in Items.materials))
+	_check("and the first four all have another knack", range(4).all(func(k: int) -> bool: return crowd.slice(0, 4).any(func(p: Person) -> bool: return p.knack == k)))
 	var first := _new(5)
 	var again := _new(5)
 	var other := _new(6)
@@ -1581,18 +1703,42 @@ func _test_rec() -> void:
 	var brought := {}
 	for snug: bool in [false, true]:
 		for loves: int in [Item.GAMES, Item.DRUM]:
-			world = _with_helper(4)
-			world.helpers[0].sleeps_out = true
-			world.helpers[0].loves = loves
-			_place(world, Kind.DRUM, upper)
-			_place(world, Kind.DRUM, lower)
-			if snug:
-				_room(world, inside)
-			var day := _watch_a_day(world)
-			brought[[snug, loves]] = day[2]
-			_check("they get all the joy there is to have", is_equal_approx(day[3], (Evenings.SNUG if snug else 1.0) * (1.0 if loves == Item.DRUM else Evenings.LIKED)))
-			print("   %s, %s: joy %.2f, %d water the next day" % ["in a rec room" if snug else "outside", "what they love" if loves == Item.DRUM else "something they like", day[3], day[2]])
+			var joy := (Evenings.SNUG if snug else 1.0) * (1.0 if loves == Item.DRUM else Evenings.LIKED)
+			brought[[snug, loves]] = 0
+			for map_seed: int in [2, 3, 4]:  # they carry four at a time, so one map alone may not show it
+				world = _with_helper(map_seed)
+				world.helpers[0].sleeps_out = true
+				world.helpers[0].loves = loves
+				inside = Rect2i(_plot(world, Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
+				_place(world, Kind.DRUM, inside.position + Vector2i(1, 0))
+				_place(world, Kind.DRUM, inside.position + Vector2i(1, 2))
+				if snug:
+					_room(world, inside)
+				var day := _watch_a_day(world)
+				brought[[snug, loves]] += day[2]
+				_check("they get all the joy there is to have", is_equal_approx(day[3], joy))
+			print("   %s, %s: joy %.2f, %d water the next day on three maps" % ["in a rec room" if snug else "outside", "what they love" if loves == Item.DRUM else "something they like", joy, brought[[snug, loves]]])
 	_check("a rec room gets more done", brought[[true, Item.GAMES]] > brought[[false, Item.GAMES]] and brought[[true, Item.DRUM]] > brought[[false, Item.DRUM]])
+
+
+# Everyone who can come, living off the valley with one of them picking berries.
+func _test_crowd() -> void:
+	var world := _with_helper(2)
+	while world.helpers.size() < 2 + world.beacons.size():
+		world.settle_in(world._folk.meet(world.stores.centre() + Vector2(0.0, 2.0)))
+	for k in world.helpers.size():
+		world.helpers[k].met = true
+		world.helpers[k].chore = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE, Item.WOOD][k]
+	_walk(world, world.bedside(world.you), 0.2)
+	world.store = PackedInt32Array([10, 10, 0, 0])
+	var lowest := 1.0
+	for second in int(World.CYCLE * 4.0):
+		_advance(world, 1.0)
+		world.fires[0].stock = World.FIRE_HOLDS
+		for p in world.helpers:
+			lowest = minf(lowest, minf(p.needs[Item.FOOD], p.needs[Item.WATER]))
+	print("   five people after four days: %d food, %d water, and nobody below %d%%" % [world.store[Item.FOOD], world.store[Item.WATER], lowest * 100.0])
+	_check("one basket and one bucket feed all five", lowest > 0.4 and world.store[Item.FOOD] > 10 and world.store[Item.WATER] > 10)
 
 
 func _test_month1() -> void:

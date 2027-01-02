@@ -1,7 +1,7 @@
 class_name Prop
 extends Sketch
 ## One thing standing in the valley, drawn around the middle of its tile. It is only redrawn when it
-## changes, except for fires, which flicker, and doors, which swing.
+## changes, except for fires and lit beacons, which flicker, and doors, which swing.
 
 const BERRY_SPOTS: Array[Vector2] = [Vector2(-0.2, -0.26), Vector2(0.16, -0.34), Vector2(0.24, -0.04), Vector2(-0.08, 0.0)]
 const BOULDERS := [
@@ -27,7 +27,7 @@ func _init(of: Thing) -> void:
 
 
 func _is_lively() -> bool:
-	return thing.kind in [World.Kind.FIRE, World.Kind.DOOR]
+	return thing.kind in [World.Kind.FIRE, World.Kind.DOOR] or thing.is_lit
 
 
 ## Shakes it, as a blow lands.
@@ -84,6 +84,8 @@ func _draw() -> void:
 			_draw_drum()
 		World.Kind.FLOWERS:
 			_draw_flowers()
+		World.Kind.BEACON:
+			_draw_beacon()
 
 
 func _shadow(radius: float) -> void:
@@ -269,12 +271,41 @@ func _draw_fire() -> void:
 	line(Vector2(0.24, 0.18), Vector2(-0.22, -0.02), Look.BARK, 0.12)
 	for k in thing.stock:
 		line(Vector2(-0.2 + k * 0.08, 0.14), Vector2(-0.16 + k * 0.08, 0.0), Look.LOG, 0.07)
+	_draw_flames(Vector2.ZERO, 1.0)
+
+
+# A tower of old stones with an iron basket on top.
+func _draw_beacon() -> void:
+	oval(Vector2(0.06, 0.34), Vector2(0.78, 0.3), Color(Look.INK, 0.26))
+	poly(PackedVector2Array([Vector2(-0.52, 0.42), Vector2(-0.34, -1.1), Vector2(0.34, -1.1), Vector2(0.52, 0.42)]), Look.ROCK, Look.INK)
+	for row in 5:
+		var y := 0.14 - row * 0.28
+		var half := 0.49 - row * 0.035
+		line(Vector2(-half, y), Vector2(half, y), Look.ROCK.darkened(0.35), 0.03)
+		for k in 2:
+			var x := -half + half * (0.55 + k * 0.8 + 0.3 * (row % 2))
+			line(Vector2(x, y), Vector2(x, y + 0.28), Look.ROCK.darkened(0.35), 0.03)
+	poly(PackedVector2Array([Vector2(-0.44, -1.1), Vector2(-0.44, -1.24), Vector2(0.44, -1.24), Vector2(0.44, -1.1)]), Look.ROCK_LIGHT, Look.INK)
+	for moss: Vector2 in [Vector2(-0.42, 0.3), Vector2(-0.26, 0.38), Vector2(0.4, 0.34), Vector2(0.3, -0.2)]:
+		disc(moss, 0.09, Look.PINE)
+	line(Vector2(-0.26, -1.36), Vector2(0.24, -1.5), Look.BARK_DARK if not thing.is_lit else Look.LOG, 0.1)
+	line(Vector2(0.26, -1.36), Vector2(-0.24, -1.5), Look.BARK_DARK if not thing.is_lit else Look.LOG, 0.1)
+	_draw_flames(Vector2(0.0, -1.42), 1.5)
+	for bar: Array in [[-0.34, -0.44], [0.0, 0.0], [0.34, 0.44]]:
+		line(Vector2(bar[0], -1.24), Vector2(bar[1], -1.58), Look.INK, 0.05)
+	line(Vector2(-0.44, -1.56), Vector2(0.44, -1.56), Look.INK, 0.06)
+
+
+# Flames that stand on a point, as high as it glows.
+func _draw_flames(foot: Vector2, size: float) -> void:
 	if thing.glow <= 0.0:
 		return
 	var sway := sin(_time * 9.0) * 0.05
 	var tall := 0.9 * thing.glow
+	draw_set_transform(foot * T, 0.0, Vector2(size, size))
 	poly(PackedVector2Array([Vector2(-0.24, 0.08), Vector2(-0.2, -tall * 0.5), Vector2(-0.1, -tall * 0.34), Vector2(sway, -tall), Vector2(0.12, -tall * 0.4), Vector2(0.2, -tall * 0.55 + sway), Vector2(0.25, 0.08)]), Look.FLAME)
 	poly(PackedVector2Array([Vector2(-0.13, 0.08), Vector2(-sway, -tall * 0.55), Vector2(0.14, 0.08)]), Look.BLAZE)
 	for k in 4:
 		var rise := fposmod(_time * 0.7 + k * 0.25, 1.0)
 		disc(Vector2(sin(_time * 2.0 + k * 2.0) * 0.2, -0.3 - rise * 1.3), 0.03, Color(Look.BLAZE, (1.0 - rise) * thing.glow))
+	draw_set_transform(Vector2.ZERO)

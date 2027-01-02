@@ -1,8 +1,9 @@
 class_name Planting
-## Lays out a new valley: the woods in the east, the meadow around your house, and the road past it.
+## Lays out a new valley: the woods in the east, with their beacons, the meadow around your house, and the road past it.
 
 const HOME := Rect2i(11, 15, 5, 4)  # the walls of your house
 const DOOR := Vector2i(13, 18)
+const CLEARINGS: Array[float] = [65.5, 96.5, 127.5]  # how far east those in the woods are
 
 # [kind, centre x, centre y, how many, spread]
 const GROVES := [
@@ -23,23 +24,28 @@ static func home(world: World) -> void:
 	world.add(World.Kind.BED, HOME.position + Vector2i.ONE)
 
 
-## The woods: a winding way in, a few dead ends, a clearing at the far end, and thickets everywhere else. Returns where
-## the lost one waits, in that clearing.
+## The woods: a winding way from one clearing to the next, with a few dead ends, and thickets everywhere else. A beacon stands
+## in every clearing. Returns where the lost one waits, in the first of them.
 static func woods(world: World, rng: RandomNumberGenerator) -> Vector2:
 	var open := {}
 	var turns: Array[Vector2] = [Vector2(World.GLOOM_FROM - 2.0, 20.0), Vector2(45.5, 20.0)]
+	var clearings: Array[Vector2] = []
 	var north := rng.randf() < 0.5
-	for x: float in [49.0, 54.0, 59.0]:
-		turns.append(Vector2(x, rng.randf_range(6.0, 12.0) if north else rng.randf_range(28.0, 34.0)))
-		north = not north
-	var hideout := Vector2(65.5, floorf(rng.randf_range(14.0, 27.0)) + 0.5)
-	turns.append(hideout)
+	for far in CLEARINGS:
+		var x := turns[-1].x + 3.5
+		while x < far - 5.0:
+			turns.append(Vector2(x, rng.randf_range(6.0, 12.0) if north else rng.randf_range(28.0, 34.0)))
+			north = not north
+			x += 8.0
+		clearings.append(Vector2(far, floorf(rng.randf_range(14.0, 27.0)) + 0.5))
+		turns.append(clearings[-1])
+		_clear_way(open, clearings[-1], clearings[-1], 3.2)
+		world.add(World.Kind.BEACON, Vector2i(clearings[-1].floor()) - Vector2i.ONE)
 	for i in turns.size() - 1:
 		_clear_way(open, turns[i], turns[i + 1], 1.3)
-	for i in range(2, 5):
+	for i in range(2, turns.size() - 1):
 		var middle := turns[i].lerp(turns[i + 1], 0.45)
-		_clear_way(open, middle, middle + Vector2(rng.randf_range(-5.0, 5.0), rng.randf_range(-5.0, 5.0)), 1.1)
-	_clear_way(open, hideout, hideout, 2.6)
+		_clear_way(open, middle, middle + Vector2(rng.randf_range(-4.0, 4.0), rng.randf_range(-5.0, 5.0)), 1.1)
 	for y in World.H:
 		for x in World.W:
 			var tile := Vector2i(x, y)
@@ -48,7 +54,7 @@ static func woods(world: World, rng: RandomNumberGenerator) -> Vector2:
 				world.add(World.Kind.THICKET, tile)
 			elif x > World.GLOOM_FROM and not open.has(tile) and rng.randf() < 0.3 + 0.2 * (x - World.GLOOM_FROM):
 				world.add(World.Kind.THICKET, tile)
-	return hideout
+	return clearings[0]
 
 
 ## The pond, and the trees, bushes and rocks around your house.

@@ -13,7 +13,8 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, World.W * T, World.H * T), Look.MEADOW)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
-	for k in 150:
+	var share := World.W * World.H / 2880.0  # so that it looks as lush on a map of any size
+	for k in int(150 * share):
 		var at := Vector2(rng.randf_range(0.0, World.W), rng.randf_range(0.0, World.H))
 		oval(at, Vector2(rng.randf_range(0.9, 2.6), rng.randf_range(0.6, 1.5)), Color(Look.MEADOW_LIGHT if k % 2 == 0 else Look.MEADOW_DARK, 0.35))
 	var edge := (World.GLOOM_FROM - 3.0) * T
@@ -22,7 +23,7 @@ func _draw() -> void:
 		draw_rect(Rect2(x, 0, 4, World.H * T), Color(Look.FOREST_FLOOR, smoothstep(edge, deep_from, x)))
 	draw_rect(Rect2(deep_from, 0, World.W * T - deep_from, World.H * T), Look.FOREST_FLOOR)
 	var blades := {false: PackedVector2Array(), true: PackedVector2Array()}  # by whether they grow in the woods
-	for k in 1500:
+	for k in int(1500 * share):
 		var at := Vector2(rng.randf_range(0.0, World.W), rng.randf_range(0.0, World.H))
 		var deep := at.x > World.GLOOM_FROM
 		if k % 14 == 0 and not deep:
