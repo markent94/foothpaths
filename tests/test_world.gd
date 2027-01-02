@@ -2,7 +2,10 @@ extends SceneTree
 ## Checks of the valley's rules, played through the same controls a person uses: walking, pressing and holding
 ## the use key, and pointing and clicking with the mouse. Run from the project folder, all parts or only the ones named:
 ##   godot --headless --path . -s tests/test_world.gd [-- layout chores ...]
+## Much quicker is tests/run_all.gd, which runs the parts at the same time, and the scripted plays too.
 
+const PARTS: Array[String] = ["layout", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms", "beds",
+	"stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "month1", "month2", "month3"]
 const DT := 1.0 / 30.0
 const Item := World.Item
 const Kind := World.Kind
@@ -14,17 +17,11 @@ var _news := PackedStringArray()
 
 
 func _initialize() -> void:
-	var parts := {
-		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "mouse": _test_mouse, "walking": _test_walking, "sleep": _test_sleep,
-		"stranger": _test_stranger, "helpers": _test_helpers, "rooms": _test_rooms, "beds": _test_beds, "stuck": _test_stuck, "floors": _test_floors, "anyhow": _test_anyhow,
-		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired, "evening": _test_evening, "rec": _test_rec_room,
-		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
-	}
 	var wanted := OS.get_cmdline_user_args()
-	for part: String in parts:
+	for part in PARTS:
 		if wanted.is_empty() or wanted.has(part):
 			print("-- ", part)
-			parts[part].call()
+			call("_test_" + part)
 	print("%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -251,6 +248,18 @@ func _place(world: World, kind: int, tile: Vector2i) -> Thing:
 	return thing
 
 
+## Walls all around one tile, so that nobody can get to what stands there.
+func _fence(world: World, tile: Vector2i) -> void:
+	var put_up: Array[Vector2i] = []
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			if not world.things.has(tile + Vector2i(x, y)):
+				world.add(Kind.WALL, tile + Vector2i(x, y))
+				put_up.append(tile + Vector2i(x, y))
+	world.building._step_aside(world, put_up)
+	world._after_building()
+
+
 ## A room that is ready to live in, put up in one go.
 func _room(world: World, inside: Rect2i) -> void:
 	for y in range(inside.position.y - 1, inside.end.y + 1):
@@ -389,7 +398,33 @@ func _test_bench() -> void:
 	world.craft(Item.LANTERN)
 	_check("one lantern is enough", world.has_lantern() and world.why_not(Item.LANTERN) == "You have a lantern already.")
 
+	# Putting things away in the stores, and taking them out again.
+	world.oil = 0.5
+	_make(world, Item.WALL)
+	_make(world, Item.WALL)
+	while world.you.pack.room_for(Item.PICK) >= 0:
+		world.you.pack.add(Item.PICK)
+	_check("a pack full of tools has no room for food", world.you.pack.room_for(Item.FOOD) < 0)
+	for item: int in [Item.AXE, Item.AXE, Item.LANTERN, Item.WALL, Item.WALL, Item.PICK, Item.PICK, Item.PICK]:
+		_hold(world, item)
+		_press_at(world, world.stores.centre())
+	_check("until you put them away", world.you.pack.slots.count(Pack.EMPTY) == World.SLOTS and world.kept == {Item.AXE: 2, Item.LANTERN: 1, Item.WALL: 16, Item.PICK: 3})
+	world.store.fill(0)
+	world.craft(Item.AXE)
+	_check("one comes out again for nothing", world.held() == Item.AXE and world.kept[Item.AXE] == 1)
+	world.craft(Item.LANTERN)
+	_check("your lantern is as full as you left it", world.has_lantern() and world.oil == 0.5 and not world.kept.has(Item.LANTERN))
+	world.craft(Item.WALL)
+	_check("and walls come 8 at a time", world.you.pack.count(Item.WALL) == 8 and world.kept[Item.WALL] == 8)
+	_check("with none put away you need the materials", world.why_not(Item.DOOR) == "You need 2 more wood for that.")
+	world.you.pack.add(Item.FOOD)
+	_press_at(world, world.stores.centre())
+	_check("what you gathered goes first, and your hand keeps what it holds", world.store[Item.FOOD] == 1 and world.held() == Item.WALL)
+	world.you.pack.slots.fill(Pack.EMPTY)
+	world.you.pack.add(Item.AXE)
+
 	# With a campfire in your hand you still chop the tree in front of you.
+	_give(world, 20, 20)
 	world.craft(Item.FIRE)
 	var tree := _nearest(world, Kind.TREE)
 	_walk(world, tree.centre() + Vector2(0.0, 1.0), 0.1)
@@ -428,7 +463,26 @@ func _test_mouse() -> void:
 	var opened: Array[int] = [0]
 	world.bench_used.connect(func() -> void: opened[0] += 1)
 	_make(world, Item.WALL)
-	_check("and the workbench, even with a wall in your hand", _click(world, world.bench.centre()) and opened[0] == 1 and world.rooms.pieces.size() == 14)
+	_check("and the workbench, even with a wall in your hand", _click(world, world.bench.centre()) and opened[0] == 1 and world.rooms.pieces.size() == 14 and world.building.gives_way(world))
+
+	# What you point at and can use comes before setting something down beside it.
+	for item: int in [Item.FIRE, Item.BED, Item.DRUM]:
+		world = _with_helper(4)
+		world.helpers[0].chore = Item.FOOD
+		opened = [0]
+		world.bench_used.connect(func() -> void: opened[0] += 1)
+		_make(world, item)
+		world.you.pack.add(Item.WOOD)
+		_walk(world, world.bench.centre() + Vector2(0.0, 1.0), 0.1)
+		_check("with a %s in your hand a click opens the workbench" % World.ITEM_NAMES[item], _click(world, world.bench.centre()) and opened[0] == 1 and world.held() == item)
+		_walk(world, world.stores.centre() + Vector2(0.0, 1.0), 0.1)
+		_check("and unloads at the stores", _click(world, world.stores.centre()) and world.you.pack.gathered() == 0 and world.held() == item)
+		p = world.helpers[0]
+		p.met = false
+		world.you.pos = p.pos + Vector2(0.9, 0.0)
+		_check("and talks to people", _click(world, p.pos - Vector2(0.0, 0.5)) and p.met and world.held() == item)
+		world.you.pos = world.bench.centre() + Vector2(0.0, 4.0)
+		_check("from further off it still goes beside the workbench", not _click(world, world.bench.centre()) and world.you.pack.count(item) == 0)
 
 	# Setting things down, and taking them back.
 	world = _new(4)
@@ -809,6 +863,31 @@ func _test_beds() -> void:
 	_click(world, Vector2(18.5, 24.0))
 	_check("the next bed you set down is yours", world.you.bed == world.rooms.beds[-1] and world.rooms.sleeper(world, world.you.bed) == world.you)
 
+	# A bed that nobody can get to, as the door is walled off.
+	world = _with_helper(4)
+	p = world.helpers[0]
+	p.sleeps_out = false
+	inside = Rect2i(_plot(world, Vector2i(6, 6)) + Vector2i.ONE, Vector2i(4, 3))
+	_room(world, inside)
+	_place(world, Kind.BED, inside.position)
+	_check("someone moves into a bed they can get to", p.bed != null and _news[-1] == "%s moves in." % p.name)
+	_news.clear()
+	var doorstep := Vector2i(inside.position.x + 1, inside.end.y + 1)
+	for x in range(-1, 2):
+		world.add(Kind.WALL, doorstep + Vector2i(x, 0))
+	world._after_building()
+	_check("with its door walled off they move out", p.bed == null and world.rooms.problem(world, world.rooms.beds[-1]) == "")
+	_check("and the hint says what is wrong", Hints._house(world, p)[1].begins_with("%s finds no way to it." % p.name))
+	for night in 2:
+		_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
+		_check("they sleep on the ground", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 45.0) and p.pos == p.camp)
+		_skip_to(world, 1.0)
+		_advance(world, 1.0)
+	_check("and nobody moves in every morning", not _news.has("%s moves in." % p.name))
+	world._take_away(world.things[doorstep])
+	world._after_building()
+	_check("until there is a way again", p.bed == world.rooms.beds[-1] and _news[-1] == "%s moves in." % p.name)
+
 	# Who would rather sleep outside.
 	world = _with_helper(4)
 	p = world.helpers[0]
@@ -868,8 +947,7 @@ func _test_stuck() -> void:
 	_advance(world, 60.0)
 	_check("a helper who is walled in brings nothing home", p.pack.count(Item.WATER) >= 1 and world.store[Item.WATER] <= water and inside.has_point(Vector2i(p.pos.floor())))
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS + 1.0)
-	p.pack.drop_gathered()
-	_check("and lies down where they are", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 20.0) and inside.has_point(Vector2i(p.pos.floor())))
+	_check("and lies down where they are, with what they carry", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 20.0) and inside.has_point(Vector2i(p.pos.floor())))
 	_skip_to(world, 1.0)
 	_advance(world, 1.0)
 	world._take_away(world.things[Vector2i(inside.position.x + 1, inside.end.y)])
@@ -881,13 +959,35 @@ func _test_stuck() -> void:
 	p = world.helpers[0]
 	p.chore = Item.FOOD
 	var bush := world._find_source(p)
-	for y in range(-1, 2):
-		for x in range(-1, 2):
-			if not world.things.has(bush.tile + Vector2i(x, y)):
-				world.add(Kind.WALL, bush.tile + Vector2i(x, y))
-	world._after_building()
+	_fence(world, bush.tile)
 	var food := world.store[Item.FOOD]
 	_check("with one bush walled in they pick another", _advance_until(world, func() -> bool: return world.store[Item.FOOD] > food, 90.0) and bush.stock == 4)
+
+	# The fire is out of reach, and then the stores.
+	world = _with_helper(4)
+	p = world.helpers[0]
+	p.sleeps_out = true
+	p.chore = Item.WOOD
+	_fence(world, world.fires[0].tile)
+	world.fires[0].stock = 1
+	var wood := world.store[Item.WOOD]
+	_check("with the fire walled in their wood goes to the stores", _advance_until(world, func() -> bool: return world.store[Item.WOOD] >= wood + 4, 120.0) and world.fires[0].stock == 1)
+	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
+	_check("and they sleep at night", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0))
+	world = _with_helper(4)
+	p = world.helpers[0]
+	p.sleeps_out = true
+	p.chore = Item.FOOD
+	_fence(world, world.stores.tile)
+	_check("with the stores walled in they gather what they can carry and sit down", _advance_until(world, func() -> bool: return p.pack.gathered() == 4 and p.doing == Doing.SITTING, 120.0))
+	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
+	_check("sleep on it", _advance_until(world, func() -> bool: return p.doing == Doing.ASLEEP, 40.0) and p.pack.gathered() == 4)
+	_skip_to(world, 1.0)
+	_advance(world, 1.0)
+	world._take_away(world.things[world.stores.tile + Vector2i.DOWN])
+	world._after_building()
+	food = world.store[Item.FOOD]
+	_check("and bring it home once there is a way", _advance_until(world, func() -> bool: return world.store[Item.FOOD] >= food + 3, 30.0))
 
 	# Everyone is thrown out of bed in the middle of the night.
 	world = _with_helper(4)
@@ -980,13 +1080,64 @@ func _test_floors() -> void:
 	_right_click(world, Vector2(plot) + Vector2(3.5, 1.5))
 	_check("with a full pack it stays where it is, and you hear why", world.floors.size() == laid and _news[-1] == Building.FULL)
 
+	# What you replace with a full pack goes to the stores.
+	world.lay(Item.PAVING, plot)
+	world.you.pack.slots[0] = Vector2i(Item.PLANKS, 5)
+	_hold(world, Item.PLANKS)
+	_draw(world, plot, plot)
+	_check("a floor you replace with a full pack goes to your stores, and you hear of it", world.floors[plot] == Item.PLANKS and world.kept == {Item.PAVING: 1} and _news[-1] == "Your pack is full, so the stone path went to your stores.")
+	world.add(Kind.WALL, plot)
+	world.you.pack.slots.fill(Vector2i(Item.PICK, 1))
+	world.you.pack.slots[0] = Vector2i(Item.DOOR, 1)
+	world.you.pack.slots[1] = Vector2i(Item.DOOR, 1)
+	world.hand = 0
+	_click(world, Vector2(plot) + World.MIDDLE)
+	_check("a wall that makes way for a door lands in the slot of the door", world.things[plot].kind == Kind.DOOR and world.you.pack.count(Item.WALL) == 1)
+
+	# Which way people take.
+	world = _new(4)
+	plot = _plot(world, Vector2i(6, 4))
+	var from := Vector2(plot) + World.MIDDLE
+	var to := Vector2(plot) + Vector2(5.5, 3.5)
+	_check("on grass people walk straight", world.ways.route(from, to) == PackedVector2Array([to]))
+	for y in 4:
+		world.lay(Item.PAVING, plot + Vector2i(0, y))
+	for x in 6:
+		world.lay(Item.PAVING, plot + Vector2i(x, 3))
+	var way := world.ways.route(from, to)
+	_check("a path that is quicker they follow around its corner", way.size() > 1 and way[-1] == to and Array(way).all(func(at: Vector2) -> bool: return world.floors.has(Vector2i(at.floor()))))
+	_check("one that leads away from where they go they leave alone", world.ways.route(from, Vector2(plot) + Vector2(5.5, 0.5)).size() == 1)
+	world.ways.trails.fill(1.0)
+	_check("and a well-worn trail that is quicker still they keep to", world.ways.route(from, to) == PackedVector2Array([to]))
+	world = _with_helper(4)
+	var walker := world.helpers[0]
+	walker.sleeps_out = true
+	walker.chore = Item.WATER
+	var goal := world._find_source(walker).tile
+	var at := world.stores.tile + Vector2i.DOWN
+	while at.y < goal.y:  # down from the stores, around a corner, and on to the pond
+		world.lay(Item.PAVING, at)
+		at.y += 1
+	while at.x > goal.x:
+		world.lay(Item.PAVING, at)
+		at.x -= 1
+	_skip_to(world, 1.0)
+	var walked := 0
+	var on_path := 0
+	for k in 3600:
+		world.step(DT)
+		walked += int(walker.doing == Doing.WALKING)
+		on_path += int(walker.doing == Doing.WALKING and world.floors.has(Vector2i(walker.pos.floor())))
+	print("   on a path with a corner for %d%% of the walk" % (100.0 * on_path / walked))
+	_check("and so does a helper on the way to the pond", on_path > walked * 0.6)
+
 	# How fast people walk on it.
 	var took := {}
 	for paved: bool in [false, true]:
 		world = _new(1)
 		for x in range(14, 30):
 			if paved:
-				world.floors[Vector2i(x, 21)] = Item.PAVING
+				world.lay(Item.PAVING, Vector2i(x, 21))
 			for y in World.H * Ways.SUB:  # no trail here yet
 				for half in Ways.SUB:
 					world.ways.trails[y * World.W * Ways.SUB + x * Ways.SUB + half] = 0.0
@@ -995,7 +1146,7 @@ func _test_floors() -> void:
 		_advance(world, 1.0)
 		took[paved] = world.you.pos.x - 15.5
 	print("   in a second you walk %.1f tiles on grass and %.1f on a path" % [took[false], took[true]])
-	_check("you walk half again as fast on it", absf(took[true] / took[false] - World.FLOOR_PACE) < 0.05)
+	_check("you walk half again as fast on it", absf(took[true] / took[false] - Ways.FLOOR_PACE) < 0.05)
 	var brought := {}
 	for paved: bool in [false, true]:
 		world = _with_helper(4)
@@ -1006,7 +1157,7 @@ func _test_floors() -> void:
 			for k in 2400:
 				world.step(DT)
 				if p.pack.gathered() > 0 or p.doing == Doing.WALKING:
-					world.floors[Vector2i(p.pos.floor())] = Item.PAVING
+					world.lay(Item.PAVING, Vector2i(p.pos.floor()))
 		var day := _watch_a_day(world)
 		brought[paved] = day[2]
 		print("   %s: %d water in a day, %d tiles laid" % ["with a path" if paved else "without", day[2], world.floors.size()])
@@ -1019,7 +1170,7 @@ func _test_floors() -> void:
 	world.use()
 	for x in World.W:
 		for y in World.H:
-			world.floors[Vector2i(x, y)] = Item.PAVING
+			world.lay(Item.PAVING, Vector2i(x, y))
 	_walk(world, Vector2(50.5, 20.5), 0.5, 4.0)
 	_check("whoever follows you keeps up on a path", world.following and world.lost.pos.distance_to(world.you.pos) < 1.5)
 
@@ -1349,7 +1500,7 @@ func _test_evening() -> void:
 	_check("a good evening gets more done", brought[Kind.GAMES] > brought[-1] and brought[Kind.DRUM] > brought[Kind.GAMES])
 
 
-func _test_rec_room() -> void:
+func _test_rec() -> void:
 	var world := _with_helper(4)
 	var p := world.helpers[0]
 	p.sleeps_out = true
@@ -1422,7 +1573,19 @@ func _test_rec_room() -> void:
 	_check("a rec room gets more done", brought[[true, Kind.GAMES]] > brought[[false, Kind.GAMES]] and brought[[true, Kind.DRUM]] > brought[[false, Kind.DRUM]])
 
 
-func _test_month(map_seed: int) -> void:
+func _test_month1() -> void:
+	_live_a_month(30)
+
+
+func _test_month2() -> void:
+	_live_a_month(31)
+
+
+func _test_month3() -> void:
+	_live_a_month(32)
+
+
+func _live_a_month(map_seed: int) -> void:
 	var world := _with_helper(map_seed)
 	world.you.pack.add(Item.LANTERN)
 	_walk(world, world.hideout, 1.0)

@@ -174,10 +174,10 @@ func has_space(world: World) -> bool:
 	return false
 
 
-## Gives everyone a place to sleep: you keep your bed, and the others take the free ones in rooms with a door.
+## Gives everyone a place to sleep: you keep your bed, and the others take the free ones they can get to in rooms with a door.
 func share(world: World) -> void:
 	for p: Person in world.helpers + [world.you]:
-		if p.bed != null and (not beds.has(p.bed) or (p != world.you and (p.bed == world.you.bed or problem(world, p.bed) != ""))):
+		if p.bed != null and (not beds.has(p.bed) or (p != world.you and (p.bed == world.you.bed or not _suits(world, p, p.bed)))):
 			_move(world, p, null)
 	for bed in beds:
 		if world.you.bed == null and sleeper(world, bed) == null:
@@ -185,7 +185,7 @@ func share(world: World) -> void:
 		for p in world.helpers:
 			if sleeper(world, bed) != null or problem(world, bed) != "":
 				break
-			if p.bed == null and not p.sleeps_out:
+			if p.bed == null and not p.sleeps_out and _suits(world, p, bed):
 				_move(world, p, bed)
 				world.told.emit("%s moves in." % p.name)
 			elif p.sleeps_out and not p.has_refused:
@@ -194,6 +194,12 @@ func share(world: World) -> void:
 	for p in world.helpers:
 		if p.bed == null and p.doing != World.Doing.ASLEEP and not world.is_open_ground(Vector2i(p.camp.floor())):
 			p.camp = world.free_spot(p)
+
+
+# Whether someone could sleep in a bed: nothing is wrong with it, and there is a way to it from where they are.
+func _suits(world: World, p: Person, bed: Thing) -> bool:
+	var from := world.bedside(p) if p.doing == World.Doing.ASLEEP else p.pos
+	return problem(world, bed) == "" and world.ways.leads(from, side_of(world, bed))
 
 
 # Whoever is asleep gets up for it, and goes to bed again in their new place.

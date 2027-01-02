@@ -4,7 +4,8 @@ extends RefCounted
 
 const SUB := 2  # trail cells per tile, each way
 const BODY := 0.28  # how wide a person is, as a radius
-const TRAIL_PACE := 0.3  # how much faster a fully worn trail is
+const TRAIL_PACE := 0.3  # how much faster a fully worn trail is than untrodden grass
+const FLOOR_PACE := 1.5  # how many times as fast a floor is
 # How far things reach from the middle of their tile. Anything not listed fills its tile.
 const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5, World.Kind.FIRE: 0.36,
 	World.Kind.GAMES: 0.42, World.Kind.DRUM: 0.34, World.Kind.FLOWERS: 0.42}
@@ -13,51 +14,81 @@ var trails := PackedFloat32Array()  # 0..1 per trail cell: how trodden the groun
 var layout := 0  # changes whenever something gets in the way or out of it
 
 var _things: Dictionary  # Vector2i -> Thing
-var _grid := AStarGrid2D.new()
+var _floors: Dictionary  # Vector2i -> what it is laid with
+var _shortest := AStarGrid2D.new()  # finds the shortest way
+var _paved := AStarGrid2D.new()  # finds the way that makes the most of floors
 var _fade_in := 1.0
 
 
-func _init(things: Dictionary) -> void:
+func _init(things: Dictionary, floors: Dictionary) -> void:
 	_things = things
+	_floors = floors
 	trails.resize(World.W * SUB * World.H * SUB)
-	_grid.region = Rect2i(0, 0, World.W, World.H)
-	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	_grid.update()
+	for grid: AStarGrid2D in [_shortest, _paved]:
+		grid.region = Rect2i(0, 0, World.W, World.H)
+		grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		grid.update()
+	_paved.fill_weight_scale_region(_paved.region, FLOOR_PACE)
 
 
 ## From now on nobody can walk across this tile.
 func close(tile: Vector2i) -> void:
-	_grid.set_point_solid(tile)
-	layout += 1
+	_set_solid(tile, true)
 
 
 ## Lets people walk across it again.
 func open(tile: Vector2i) -> void:
-	_grid.set_point_solid(tile, false)
+	_set_solid(tile, false)
+
+
+func _set_solid(tile: Vector2i, solid: bool) -> void:
+	_shortest.set_point_solid(tile, solid)
+	_paved.set_point_solid(tile, solid)
+	layout += 1
+
+
+## A floor has been laid on this tile, or taken up.
+func notice_floor(tile: Vector2i) -> void:
+	_paved.set_point_weight_scale(tile, 1.0 if _floors.has(tile) else FLOOR_PACE)
 	layout += 1
 
 
 func is_solid(tile: Vector2i) -> bool:
-	return not _grid.is_in_boundsv(tile) or _grid.is_point_solid(tile)
+	return not _shortest.is_in_boundsv(tile) or _shortest.is_point_solid(tile)
 
 
-## The points someone walks through from a to b. If b itself cannot be stood on, it ends right beside it, and if there
-## is no way at all, as close to it as they can get.
+## The points someone walks through from a to b: the shortest way, or a way across floors if that is quicker. If b itself
+## cannot be stood on, it ends right beside it, and if there is no way at all, as close to it as they can get.
 func route(a: Vector2, b: Vector2) -> PackedVector2Array:
-	var goes_all_the_way := not is_solid(Vector2i(b.floor()))
-	if goes_all_the_way and _is_open(a, b):
-		return PackedVector2Array([b])
+	var shortest := PackedVector2Array([b])
+	if is_solid(Vector2i(b.floor())) or not _is_open(a, b):
+		shortest = _route_on(_shortest, a, b)
+	if _floors.is_empty():
+		return shortest
+	var paved := _route_on(_paved, a, b)
+	return paved if _effort(a, paved) < _effort(a, shortest) else shortest
+
+
+## Whether there is a way from a to b.
+func leads(a: Vector2, b: Vector2) -> bool:
+	var way := route(a, b)
+	return not way.is_empty() and way[-1] == b
+
+
+func _route_on(grid: AStarGrid2D, a: Vector2, b: Vector2) -> PackedVector2Array:
 	var points := PackedVector2Array()
-	for id in _grid.get_id_path(Vector2i(a.floor()), Vector2i(b.floor()), true):
+	for id in grid.get_id_path(Vector2i(a.floor()), Vector2i(b.floor()), true):
 		points.append(Vector2(id) + World.MIDDLE)
-	if goes_all_the_way and not points.is_empty() and points[-1] == b.floor() + World.MIDDLE:
+	if not is_solid(Vector2i(b.floor())) and not points.is_empty() and points[-1] == b.floor() + World.MIDDLE:
 		points[-1] = b
-	# Cut every corner that can be cut.
+	# Cut every corner that can be cut, but not across the grass if that means leaving a floor.
 	var way := PackedVector2Array()
 	var here := a
 	var i := 0
 	while i < points.size():
 		while i + 1 < points.size() and _is_open(here, points[i + 1]):
+			if grid == _paved and i > 0 and _is_floor(points[i]) and not _steps(here, points[i + 1]).all(_is_floor):
+				break
 			i += 1
 		here = points[i]
 		way.append(here)
@@ -65,11 +96,33 @@ func route(a: Vector2, b: Vector2) -> PackedVector2Array:
 	return way
 
 
+# The points at every quarter of a tile along a straight line from a to b.
+func _steps(a: Vector2, b: Vector2) -> Array[Vector2]:
+	var pieces := maxi(1, ceili(a.distance_to(b) / 0.25))
+	var points: Array[Vector2] = []
+	for k in range(1, pieces + 1):
+		points.append(a.lerp(b, float(k) / pieces))
+	return points
+
+
+func _is_floor(at: Vector2) -> bool:
+	return _floors.has(Vector2i(at.floor()))
+
+
+# How long a way takes, measured in tiles of untrodden grass.
+func _effort(from: Vector2, way: PackedVector2Array) -> float:
+	var total := 0.0
+	for to in way:
+		var steps := _steps(from, to)
+		for at in steps:
+			total += from.distance_to(to) / steps.size() / pace(at)
+		from = to
+	return total
+
+
 # Whether a person can walk from a to b in a straight line.
 func _is_open(a: Vector2, b: Vector2) -> bool:
-	var pieces := maxi(1, ceili(a.distance_to(b) / 0.25))
-	for k in range(1, pieces + 1):
-		var at := a.lerp(b, float(k) / pieces)
+	for at in _steps(a, b):
 		for corner: Vector2 in [Vector2(-BODY, -BODY), Vector2(BODY, -BODY), Vector2(-BODY, BODY), Vector2(BODY, BODY)]:
 			if is_solid(Vector2i((at + corner).floor())):
 				return false
@@ -126,7 +179,7 @@ func tread(at: Vector2, stride: float) -> void:
 
 ## How much faster you get along on the ground at a point than on untrodden grass.
 func pace(at: Vector2) -> float:
-	return 1.0 + TRAIL_PACE * trails[_trail_cell(at)]
+	return FLOOR_PACE if _is_floor(at) else 1.0 + TRAIL_PACE * trails[_trail_cell(at)]
 
 
 ## Lets trails that nobody walks grow over, little by little.

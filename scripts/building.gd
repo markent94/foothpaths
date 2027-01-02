@@ -52,8 +52,8 @@ func _has(world: World, item: int, tile: Vector2i) -> bool:
 	return world.floors.get(tile, -1) == item or (world.things.has(tile) and world.things[tile].kind == World.Kind.WALL)
 
 
-## What keeps something from standing somewhere, or an empty text. A floor also goes under what you made. A pastime also needs room for its seats, a door can go
-## into a wall, and apart from walls nothing can go right before a door.
+## What keeps something from standing somewhere, or an empty text. A floor also goes under what you made. A pastime needs
+## room for its seats too, a door can go into a wall, and apart from walls nothing can go right before a door.
 func trouble(world: World, item: int, tile: Vector2i) -> String:
 	if item in World.FLOORS:
 		var is_clear: bool = not world.things.has(tile) or World.BECOMES.values().has(world.things[tile].kind)
@@ -92,7 +92,20 @@ func _leads_somewhere(world: World, tile: Vector2i) -> bool:
 # ---- setting down ----
 
 func can_set_down(world: World) -> bool:
-	return world.placing() >= 0 and trouble(world, world.placing(), site(world)) == ""
+	return world.placing() >= 0 and not gives_way(world) and trouble(world, world.placing(), site(world)) == ""
+
+
+## Whether a click uses what you point at, instead of setting down what is in your hand beside it. What you draw only gives
+## way where it does not fit: a floor still goes under a bed, and a wall right behind someone.
+func gives_way(world: World) -> bool:
+	var what: Variant = world.pointed_at()
+	if not world.reaches(what) or not world.prompt(what)[1]:
+		return false
+	var tile := Vector2i(aim.floor())
+	var is_on_it: bool = world.things.get(tile) == what
+	if _is_drawn(world.placing()):
+		return is_on_it and trouble(world, world.placing(), tile) != ""
+	return what is Person or is_on_it
 
 
 ## You press the button with something in your hand. Walls and floors wait until you have drawn where they go. Returns false
@@ -170,15 +183,23 @@ func _put(world: World, tile: Vector2i) -> void:
 		world.hand = pack.find(item)
 	if item in World.FLOORS:
 		var before: int = world.floors.get(tile, -1)
-		world.floors[tile] = item
-		if before >= 0 and pack.room_for(before) >= 0:
-			pack.add(before)
+		world.lay(item, tile)
+		if before >= 0:
+			_give_back(world, before)
 		return
 	if world.things.has(tile):  # a door that goes into a wall
 		world._take_away(world.things[tile])
-		if pack.room_for(World.Item.WALL) >= 0:
-			pack.add(World.Item.WALL)
+		_give_back(world, World.Item.WALL)
 	world.struck.emit(world.add(World.BECOMES[item], tile))
+
+
+# What you take back or replace goes into your pack, or to the stores if there is no room for it. Returns its slot, or -1.
+func _give_back(world: World, item: int) -> int:
+	if world.you.pack.room_for(item) >= 0:
+		return world.you.pack.add(item)
+	world.keep(item, 1)
+	world.told.emit("Your pack is full, so the %s went to your stores." % World.ITEM_NAMES[item])
+	return -1
 
 
 # Whoever stands where something has just gone up is moved to the closest open ground.
@@ -225,7 +246,7 @@ func take_back(world: World, only := -1) -> int:
 		if world.you.pack.room_for(ground) < 0:
 			world.told.emit(FULL)
 			return -1
-		world.floors.erase(Vector2i(aim.floor()))
+		world.take_up(Vector2i(aim.floor()))
 		world.hand = world.you.pack.add(ground)
 		world.rebuilt.emit()
 		return ground
@@ -237,8 +258,9 @@ func take_back(world: World, only := -1) -> int:
 		return -1
 	world._take_away(thing)
 	var item: int = World.BECOMES.find_key(thing.kind)
-	if world.you.pack.room_for(item) >= 0:
-		world.hand = world.you.pack.add(item)
+	var slot := _give_back(world, item)
+	if slot >= 0:
+		world.hand = slot
 	if thing.kind == World.Kind.FIRE:
 		world.store[World.Item.WOOD] += thing.stock
 	world._after_building()
@@ -273,7 +295,7 @@ func prompts(world: World) -> Array[PackedStringArray]:
 		else:
 			found.append(["Click", "Put the door in" if item == World.Item.DOOR else "Set it down"])
 		return found
-	elif item >= 0 and not world.reaches(world.under_mouse()):
+	elif item >= 0 and not world.reaches(world.pointed_at()):
 		found.append(["", trouble(world, item, site(world))])
 	var back: int = floor_there(world) if item in World.FLOORS else World.BECOMES.find_key(piece(world).kind) if piece(world) != null else -1
 	if is_aiming and back >= 0:

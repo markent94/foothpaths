@@ -133,6 +133,8 @@ func _draw_site() -> void:
 	if building.is_drawing(_world):
 		_draw_plan()
 		return
+	if building.gives_way(_world):
+		return
 	var item := _world.placing()
 	var tile := building.site(_world)
 	var tiles := building.tiles_of(item, tile)

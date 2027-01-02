@@ -121,7 +121,8 @@ static func _equip(world: World, p: Person) -> PackedStringArray:
 static func _house(world: World, p: Person) -> PackedStringArray:
 	for bed in world.rooms.beds:
 		if world.rooms.sleeper(world, bed) == null:
-			return ["%s can't use that bed yet" % p.name, world.rooms.problem(world, bed) + " Right-click takes the bed back."]
+			var problem := world.rooms.problem(world, bed)
+			return ["%s can't use that bed yet" % p.name, ("%s finds no way to it." % p.name if problem == "" else problem) + " Right-click takes the bed back."]
 	if world.rooms.has_space(world):
 		return ["Make a bed for %s" % p.name, "They sleep badly on the ground, and tired people work slower. A bed fits in any room, even in your own."]
 	return ["Build a room for %s" % p.name, "There is no space for another bed. Two batches of walls and a door make a small room, or make one you have bigger."]

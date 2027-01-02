@@ -9,8 +9,8 @@ extends RefCounted
 ## by day.
 ##
 ## Everything you carry sits in the slots of your pack, and one of those slots is in your hand. That is
-## what you give away or set down. The use key uses what is closest; the mouse uses what you point at, and it
-## builds.
+## what you give away or set down, or put away in the stores. The use key uses what is closest; the mouse
+## uses what you point at, and it builds.
 ##
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
 ## burns. Without light they catch you, and you come round at home without what you gathered.
@@ -104,7 +104,6 @@ const BECOMES := {  # what you can set down, and what it is once it stands there
 }
 
 const FLOORS: Array[int] = [Item.PLANKS, Item.PAVING]  # what you lay on the ground, under everything else
-const FLOOR_PACE := 1.5  # how much faster people walk on that than on grass
 
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 28.0  # how long one wood burns
@@ -137,11 +136,12 @@ const CALLS: Array[String] = ["Hello? Is somebody there?", "Over here!", "Please
 var time := 0.0
 var things := {}  # Vector2i -> Thing
 var floors := {}  # Vector2i -> the Item it is laid with
-var ways := Ways.new(things)
+var ways := Ways.new(things, floors)
 var fires: Array[Thing] = []
 var stores: Thing
 var bench: Thing
 var store := PackedInt32Array([3, 3, 0, 0])  # what is in the stores, by Item
+var kept := {}  # what you made and put away in the stores: Item -> how many
 var lights: Array[Vector3] = []  # x, y, radius
 var murks: Murks
 var evenings := Evenings.new()
@@ -354,10 +354,13 @@ func _company() -> Array[Person]:
 	return people
 
 
-## What you point at with the mouse that you could use, near or far: a Thing, a Person, or null.
+## What you point at with the mouse that you could use, while you mean what is under it: a Thing, a Person, or null.
 func under_mouse() -> Variant:
-	if not building.is_aiming:
-		return null
+	return pointed_at() if building.is_aiming else null
+
+
+## What you could use where the mouse is, near or far: a Thing, a Person, or null.
+func pointed_at() -> Variant:
 	for p in _company():
 		if absf(p.pos.x - building.aim.x) < 0.4 and building.aim.y > p.pos.y - 1.2 and building.aim.y < p.pos.y + 0.2:
 			return p
@@ -385,7 +388,10 @@ func prompt(what: Variant) -> Array:
 		return ["Talk to %s" % what.name, true]
 	if what is Thing:
 		if what.kind == Kind.STORES:
-			return ["Put away what you gathered", true]
+			if you.pack.gathered() > 0:
+				return ["Put away what you gathered", true]
+			var many := you.pack.slots[hand].y
+			return ["Put %s away" % ("the " + ITEM_NAMES[held()] if many == 1 else "%d %ss" % [many, ITEM_NAMES[held()]]), true]
 		if what.kind == Kind.BENCH:
 			return ["Make something", true]
 		if what.kind == Kind.FIRE:
@@ -445,8 +451,10 @@ func use() -> void:
 			_hand_over(what)
 		else:
 			_chat(what)
-	elif what is Thing and what.kind == Kind.STORES:
+	elif what is Thing and what.kind == Kind.STORES and you.pack.gathered() > 0:
 		_unload(you)
+	elif what is Thing and what.kind == Kind.STORES:
+		_put_away()
 	elif what is Thing and what.kind == Kind.BENCH:
 		bench_used.emit()
 	elif what is Thing and what.kind == Kind.BED and prompt(what)[1]:
@@ -481,34 +489,69 @@ func chore_to_give(p: Person) -> int:
 	return -1 if chore == null or chore == p.chore else chore
 
 
-## What keeps you from making something, or an empty text if nothing does.
+## How many of something you get at once at the workbench. What you have put away comes out again before you make more.
+func batch(item: int) -> int:
+	var many: int = MAKES.get(item, 1)
+	return mini(many, kept[item]) if kept.has(item) else many
+
+
+## What keeps you from making something, or from taking it out, or an empty text if nothing does.
 func why_not(item: int) -> String:
 	if item == Item.LANTERN and has_lantern():
 		return "You have a lantern already."
 	var needs := PackedStringArray()
-	for material: int in COSTS[item]:
+	for material: int in COSTS[item] if not kept.has(item) else {}:
 		if have(material) < COSTS[item][material]:
 			needs.append("%d more %s" % [COSTS[item][material] - have(material), ITEM_NAMES[material]])
 	if not needs.is_empty():
 		return "You need %s for that." % " and ".join(needs)
-	return "Your pack is full. Put something away first." if not you.pack.can_take(item, MAKES.get(item, 1)) else ""
+	return "Your pack is full. Put something away first." if not you.pack.can_take(item, batch(item)) else ""
 
 
-## Makes something out of what is in your pack and the stores, and puts it in your hand.
+## Makes something out of what is in your pack and the stores, or takes out what you have put away, and puts it in your hand.
 func craft(item: int) -> void:
 	if why_not(item) != "":
 		return
-	_pay(COSTS[item])
-	for n: int in MAKES.get(item, 1):
+	var many := batch(item)
+	if kept.has(item):
+		kept[item] -= many
+		if kept[item] == 0:
+			kept.erase(item)
+	else:
+		_pay(COSTS[item])
+		if item == Item.LANTERN:
+			oil = 1.0
+	for n in many:
 		hand = you.pack.add(item)
-	if item == Item.LANTERN:
-		oil = 1.0
 	struck.emit(bench)
+
+
+# Keeps what is in your hand in the stores.
+func _put_away() -> void:
+	keep(held(), you.pack.slots[hand].y)
+	you.pack.slots[hand] = Pack.EMPTY
+	struck.emit(stores)
+	told.emit("You can take that out again at the workbench.")
+
+
+func keep(item: int, many: int) -> void:
+	kept[item] = kept.get(item, 0) + many
 
 
 ## What is in your hand to set down, as an Item, or -1.
 func placing() -> int:
 	return held() if (BECOMES.has(held()) or held() in FLOORS) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
+
+
+## Lays a floor on a tile, in place of any other.
+func lay(item: int, tile: Vector2i) -> void:
+	floors[tile] = item
+	ways.notice_floor(tile)
+
+
+func take_up(tile: Vector2i) -> void:
+	floors.erase(tile)
+	ways.notice_floor(tile)
 
 
 func _take_away(thing: Thing) -> void:
@@ -555,7 +598,7 @@ func _pay(cost: Dictionary) -> void:
 
 func _usable(thing: Thing) -> bool:
 	if thing.kind == Kind.STORES:
-		return you.pack.gathered() > 0
+		return you.pack.gathered() > 0 or held() >= 0
 	if thing.kind in Evenings.DOES:
 		return thing != you.spot
 	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE, Kind.BED]
@@ -710,7 +753,7 @@ func _step_needs(p: Person, dt: float) -> void:
 
 
 func _pace(p: Person) -> float:
-	return _vigour(p) * (FLOOR_PACE if floors.has(Vector2i(p.pos.floor())) else ways.pace(p.pos))
+	return _vigour(p) * ways.pace(p.pos)
 
 
 # You keep going until something has run out. Helpers slow down once they are low on it, and a good evening makes
@@ -789,6 +832,8 @@ func _seat(p: Person) -> Vector2:
 
 func _step_helper(p: Person, dt: float) -> void:
 	_step_needs(p, dt)
+	if p.route_layout != ways.layout:
+		p.barred.clear()
 	if not p.met and you.doing != Doing.ASLEEP and p.pos.distance_to(you.pos) < 3.0:
 		p.met = true
 		said.emit(p, "I saw your fire from the road. May I stay?")
@@ -801,7 +846,7 @@ func _step_helper(p: Person, dt: float) -> void:
 			if p.bed != null or p.sleeps_out or p.rest < BEDROLL_REST:
 				p.rest = minf(1.0, p.rest + dt / SLEEP_SECONDS)
 			return
-		if p.pack.gathered() > 0:
+		if _drop_off(p) != null:
 			_deliver(p, dt)
 		elif _go(p, bedside(p), dt, 0.1):
 			p.doing = Doing.ASLEEP
@@ -814,7 +859,7 @@ func _step_helper(p: Person, dt: float) -> void:
 		p.doing = Doing.STANDING
 		p.pos = bedside(p)
 		rooms.share(self)
-	if p.pack.gathered() >= p.pack.slots.size() or (p.pack.gathered() > 0 and phase() == Phase.DUSK):
+	if _drop_off(p) != null and (p.pack.gathered() >= p.pack.slots.size() or phase() == Phase.DUSK):
 		_deliver(p, dt)
 	elif phase() == Phase.DUSK:
 		_unwind(p, dt)
@@ -848,10 +893,11 @@ func _open_up(p: Person) -> void:
 	told.emit("%s feels at home here now, and will carry more." % p.name)
 
 
+# By the fire, or as close to it as they can get.
 func _sit_down(p: Person, dt: float) -> void:
 	if p.doing == Doing.SITTING and p.route_layout == ways.layout:
 		return
-	if _go(p, _seat(p), dt, 0.1):
+	if _go(p, _seat(p), dt, 0.1) or _is_stuck(p):
 		p.doing = Doing.SITTING
 		var fire := _home_fire()
 		p.face = p.pos.direction_to((fire if fire != null else stores).centre())
@@ -861,8 +907,8 @@ func _gather(p: Person, dt: float) -> void:
 	if p.goal == null or not _usable(p.goal) or SOURCE[p.goal.kind] != p.chore:
 		p.goal = _find_source(p)
 		p.work = 0.0
-	if p.goal == null:
-		if p.pack.gathered() > 0:
+	if p.goal == null or p.pack.room_for(p.chore) < 0:
+		if _drop_off(p) != null:
 			_deliver(p, dt)
 		else:
 			_sit_down(p, dt)
@@ -888,22 +934,30 @@ func _find_source(p: Person) -> Thing:
 	return best
 
 
-# Wood goes to a fire that has room for it first, and everything else to the stores.
-func _deliver(p: Person, dt: float) -> void:
+# Where someone takes what they carry: wood to a fire that has room for it first, and everything else to the stores. Null if
+# they carry nothing, or found no way there.
+func _drop_off(p: Person) -> Thing:
 	var fire := _home_fire()
-	if p.pack.count(Item.WOOD) > 0 and fire != null and fire.stock < FIRE_HOLDS:
-		if _go(p, fire.centre(), dt, 1.1) and _work_on(p, fire, dt):
+	if p.pack.count(Item.WOOD) > 0 and fire != null and fire.stock < FIRE_HOLDS and not fire in p.barred:
+		return fire
+	return stores if p.pack.gathered() > 0 and not stores in p.barred else null
+
+
+func _deliver(p: Person, dt: float) -> void:
+	var to := _drop_off(p)
+	if _go(p, to.centre(), dt, 1.1):
+		if to == stores:
+			p.doing = Doing.STANDING
+			p.work = 0.0
+			_unload(p)
+		elif _work_on(p, to, dt):
 			p.doing = Doing.WORKING
-	elif _go(p, stores.centre(), dt, 1.1):
-		p.doing = Doing.STANDING
-		p.work = 0.0
-		_unload(p)
+	elif _is_stuck(p):
+		p.barred.append(to)
 
 
 # Walks a helper toward a point. Returns true once within reach of it, or next to it with no way to get closer.
 func _go(p: Person, at: Vector2, dt: float, reach: float) -> bool:
-	if p.route_layout != ways.layout:
-		p.barred.clear()
 	if p.route_to != at or p.route_layout != ways.layout:
 		p.route = ways.route(p.pos, at)
 		p.route_to = at
