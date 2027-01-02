@@ -288,7 +288,7 @@ func _two_others() -> void:
 	var friend: Person = _world.lost
 	_world.lost = null
 	friend.pos = Vector2(20.5, 24.5)
-	_world._settle_in(friend)
+	_world.settle_in(friend)
 	for k in 2:
 		_world.helpers[k].met = true
 		_world.helpers[k].chore = [World.Item.WOOD, World.Item.FOOD][k]

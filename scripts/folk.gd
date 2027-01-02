@@ -12,11 +12,24 @@ var _men := MEN.duplicate()
 var _coats := range(1, Look.COATS.size())  # the first one is yours
 var _knacks := Items.materials.duplicate()
 var _habits: Array[bool] = [true, false, false, false]  # one in four sleeps outside
+var _welcomed := false  # has the first stranger come
 var _rng: RandomNumberGenerator
 
 
 func _init(rng: RandomNumberGenerator) -> void:
 	_rng = rng
+
+
+## The first stranger finds you at the first dusk, or night, when a fire burns near your stores.
+func step(world: World) -> void:
+	if _welcomed or world.phase() == World.Phase.DAY:
+		return
+	var fire := world.home_fire()
+	if fire == null or fire.glow < 0.5:
+		return
+	_welcomed = true
+	world.settle_in(meet(Vector2(0.5, World.ROAD_Y + 0.5)))
+	world.told.emit("Someone has seen your fire.")
 
 
 ## Someone you have not seen before.

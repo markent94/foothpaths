@@ -461,7 +461,7 @@ func _test_bench() -> void:
 func _test_mouse() -> void:
 	# Using what you point at.
 	var world := _new(1)
-	var tree: Thing = world._sources.filter(func(thing: Thing) -> bool: return thing.kind == Kind.TREE and range(-3, 4).all(func(y: int) -> bool: return y == 0 or not world.things.has(thing.tile + Vector2i(0, y))))[0]
+	var tree: Thing = world.sources.filter(func(thing: Thing) -> bool: return thing.kind == Kind.TREE and range(-3, 4).all(func(y: int) -> bool: return y == 0 or not world.things.has(thing.tile + Vector2i(0, y))))[0]
 	world.you.pos = tree.centre() + Vector2(0.0, 3.0)
 	world.building.is_aiming = true
 	for up: float in [0.0, 1.0, 1.9]:
@@ -980,7 +980,7 @@ func _test_stuck() -> void:
 	world = _with_helper(4)
 	p = world.helpers[0]
 	p.chore = Item.FOOD
-	var bush := world._find_source(p)
+	var bush := Routine._find_source(world, p)
 	_fence(world, bush.tile)
 	var food := world.store[Item.FOOD]
 	_check("with one bush walled in they pick another", _advance_until(world, func() -> bool: return world.store[Item.FOOD] > food, 90.0) and bush.stock == 4)
@@ -1135,7 +1135,7 @@ func _test_floors() -> void:
 	var walker := world.helpers[0]
 	walker.sleeps_out = true
 	walker.chore = Item.WATER
-	var goal := world._find_source(walker).tile
+	var goal := Routine._find_source(world, walker).tile
 	var at := world.stores.tile + Vector2i.DOWN
 	while at.y < goal.y:  # down from the stores, around a corner, and on to the pond
 		world.lay(Item.PAVING, at)
@@ -1407,7 +1407,7 @@ func _test_tired() -> void:
 			_check("a night in bed gives all their rest back", day[0] > 0.98)
 			_check("which lasts until dusk", day[1] == INF)
 		else:
-			_check("a night on the ground gives back only part", absf(day[0] - World.BEDROLL_REST) < 0.02)
+			_check("a night on the ground gives back only part", absf(day[0] - Routine.BEDROLL_REST) < 0.02)
 			_check("so they tire in the middle of the day", day[1] > 60.0 and day[1] < World.DAY_SECONDS * 0.7)
 	_check("people with a bed get more done", brought[true] > brought[false] * 1.15)
 
@@ -1491,7 +1491,7 @@ func _test_evening() -> void:
 	world.you.pack.slots[world.hand] = Vector2i(Item.FIRE, 1)
 	_check("with your hands busy, you set nothing down", world.placing() == -1)
 	_check("they open up to you", _advance_until(world, func() -> bool: return p.settled, 15.0) and lines[-1] == Items.story[Item.DRUM])
-	_check("and carry more from then on", p.pack.slots.size() == World.THEIR_ROOM + World.EXTRA_ROOM)
+	_check("and carry more from then on", p.pack.slots.size() == World.THEIR_ROOM + Routine.EXTRA_ROOM)
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.DUSK_SECONDS)
 	_check("a whole evening makes your lantern burn much longer", world.lantern_lasts() > World.LANTERN_SECONDS * 1.3)
 	world.heading = Vector2.DOWN
