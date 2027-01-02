@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --headless --path . -s tests/test_world.gd [-- layout chores ...]
 ## Much quicker is tests/run_all.gd, which runs the parts at the same time, and the scripted plays too.
 
-const PARTS: Array[String] = ["layout", "items", "beacons", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
+const PARTS: Array[String] = ["layout", "items", "beacons", "finds", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
 	"beds", "stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "crowd", "month1", "month2", "month3"]
 const DT := 1.0 / 30.0
 const Item := World.Item
@@ -201,16 +201,16 @@ func _with_helper(map_seed: int) -> World:
 	return world
 
 
-## The north-west corner of open ground for a building of some size, with a free tile all around it, close to home.
-func _plot(world: World, size: Vector2i) -> Vector2i:
+## The north-west corner of open ground for a building of some size, with free tiles all around it, close to home.
+func _plot(world: World, size: Vector2i, around := 1) -> Vector2i:
 	var best := Vector2i.ZERO
 	for y in range(4, 34):
 		for x in range(4, 34):
 			if best != Vector2i.ZERO and world.stores.centre().distance_to(Vector2(x, y)) >= world.stores.centre().distance_to(best):
 				continue
 			var open := true
-			for ty in range(y - 1, y + size.y + 1):
-				for tx in range(x - 1, x + size.x + 1):
+			for ty in range(y - around, y + size.y + around):
+				for tx in range(x - around, x + size.x + around):
 					open = open and world.building.trouble(world, Item.FIRE, Vector2i(tx, ty)) == ""
 			if open:
 				best = Vector2i(x, y)
@@ -278,6 +278,7 @@ func _test_layout() -> void:
 	var reachable := true
 	var enough := true
 	var wander := Vector2(INF, 0.0)
+	var fewest := 99
 	for map_seed in 60:
 		var world := World.new(map_seed)
 		for kind: int in [Kind.TREE, Kind.BUSH, Kind.ROCK, Kind.POND]:
@@ -299,8 +300,14 @@ func _test_layout() -> void:
 			way = world.ways.route(world.you.pos, beacon.centre())
 			reachable = reachable and way[-1].distance_to(beacon.centre()) < World.REACH
 		enough = enough and world.beacons.size() == 3
-	_check("every map has at least 6 of each source in the meadow, and 3 beacons in the woods", enough)
-	_check("sources, beacons and the lost one can be walked to on 60 maps", reachable)
+		for find in world.trunks + world.glowcaps:
+			way = world.ways.route(world.you.pos, find.centre())
+			reachable = reachable and way[-1].distance_to(find.centre()) < World.REACH
+		var inside := world.trunks.map(func(trunk: Thing) -> int: return trunk.holds)
+		enough = enough and Items.keepsakes.all(func(item: int) -> bool: return inside.count(item) == 1) and world.glowcaps.size() >= 16
+		fewest = mini(fewest, world.glowcaps.size())
+	_check("every map has at least 6 of each source in the meadow, and in the woods 3 beacons, every keepsake and 16 glowcaps (%d)" % fewest, enough)
+	_check("sources, beacons, trunks, glowcaps and the lost one can be walked to on 60 maps", reachable)
 	print("   way to the lost one: %.0f to %.0f tiles" % [wander.x, wander.y])
 	var one := World.new(3)
 	var other := World.new(3)
@@ -310,13 +317,13 @@ func _test_layout() -> void:
 # Every item is described in full, so that a new one cannot be left half done.
 func _test_items() -> void:
 	var fields := {
-		"tool": ["tint", "seconds", "past"], "cost": [], "batch": ["cost"], "becomes": ["cost"], "girth": ["becomes"], "tip": ["becomes"],
+		"tool": ["tint", "seconds", "past"], "cost": [], "batch": ["cost"], "becomes": [], "girth": ["becomes"], "tip": ["becomes"], "is_small": ["becomes"], "is_keepsake": ["becomes", "girth", "tip"],
 		"does": ["becomes", "girth", "tip", "wish", "story"], "is_floor": ["cost", "batch"],
 		"tint": ["tool"], "seconds": ["tool"], "past": ["tool"], "wish": ["does"], "story": ["does"], "name": ["about"], "about": ["name"],
 	}  # and what goes with each of them
 	for item: int in Item.values():
 		var entry: Dictionary = Items.ALL.get(item, {})
-		var complete := entry.has("name") and entry.has("tool") != entry.has("cost")
+		var complete := entry.has("name") and ["tool", "cost", "is_small", "is_keepsake"].filter(func(field: String) -> bool: return entry.has(field)).size() == 1
 		for field: String in entry:
 			complete = complete and fields.has(field) and entry.has_all(fields[field])
 		_check("%s is described in full" % Item.find_key(item), complete)
@@ -452,7 +459,7 @@ func _test_beacons() -> void:
 	world.you.pack.slots.fill(Pack.EMPTY)
 	world.you.pack.add(Item.LANTERN)
 	var home := world.you.pos
-	var wanted := ["Make a log bundle", "Light an old beacon", "Find the next beacon", "Light the beacon", "A light in the woods", "An old beacon", "Light the next beacon", "Everyone is home"]
+	var wanted := ["Make a log bundle", "Light an old beacon", "Find the next beacon", "Light the beacon", "A light in the woods", "An old beacon", "Light the next beacon", "Look for old trunks", "Everyone is home"]
 	var shown := [Hints.next(world)[0]]
 	world.you.pack.add(Item.LOGS)
 	shown.append(Hints.next(world)[0])
@@ -470,7 +477,95 @@ func _test_beacons() -> void:
 	for far_one in world.beacons.slice(1):
 		far_one.is_lit = true
 	shown.append(Hints.next(world)[0])
+	for trunk in world.trunks:
+		trunk.stock = 0
+	shown.append(Hints.next(world)[0])
 	_check("the hints take you from one beacon to the next: %s" % [shown], shown == wanted)
+
+
+# What there is to find in the woods: trunks with keepsakes for a rec room, and glowcaps to put anywhere.
+func _test_finds() -> void:
+	var world := _new(3)
+	var trunk := world.trunks[0]
+	var keepsake := trunk.holds
+	world.you.pack.add(Item.LANTERN)
+	_walk(world, trunk.centre(), 1.2)
+	for k in 7:
+		world.you.pack.add([Item.AXE, Item.PICK][k % 2])
+	_check("a trunk stays shut while your pack is full", world.prompt(trunk) == ["Your pack is full", false])
+	_click(world, trunk.centre())
+	_check("whatever you press", trunk.stock == 1)
+	world.you.pack.slots[7] = Pack.EMPTY
+	_check("a click opens it", _click(world, trunk.centre()) and world.held() == keepsake and trunk.stock == 0)
+	_check("once", not world.usable(trunk))
+	_check("by the light of the glowcaps there you are safe", world.is_lit(trunk.centre()))
+	for glowcap: Thing in world.glowcaps.duplicate():
+		world._take_away(glowcap)
+	world.oil = 0.0
+	_check("if the dark catches you", _advance_until(world, func() -> bool: return world.falls == 1, 30.0))
+	_check("the keepsake is back in its trunk", trunk.stock == 1 and world.you.pack.count(keepsake) == 0 and world.you.pack.count(Item.AXE) == 3)
+	_check("and you hear about it", _news[-1] == "The dark caught you. The %s is back in its trunk." % Items.name[keepsake])
+
+	# What keepsakes are worth, and where.
+	world = _with_helper(3)
+	var inside := Rect2i(_plot(world, Vector2i(7, 8), 0) + Vector2i.ONE, Vector2i(5, 5))
+	_room(world, inside)
+	var table := _place(world, Kind.GAMES, inside.position + Vector2i(2, 0))
+	var first: int = Items.becomes[Items.keepsakes[0]]
+	_place(world, first, inside.position)
+	_check("a keepsake changes nothing with one pastime in the room", world.evenings.comfort(world, table) == 1.0 and world.rooms.keepsakes_in_use() == 0)
+	_place(world, Kind.DRUM, inside.position + Vector2i(2, 2))
+	_check("in a rec room it makes evenings better", world.evenings.comfort(world, table) == Evenings.SNUG + Evenings.CHEER)
+	_news.clear()
+	var spots: Array[Vector2i] = [Vector2i(4, 1), Vector2i(4, 2), Vector2i(4, 4), Vector2i(0, 2), Vector2i(0, 4)]
+	for k in spots.size():
+		_place(world, Items.becomes[Items.keepsakes[k + 1]], inside.position + spots[k])
+	_check("and so does every other one", world.evenings.comfort(world, table) == Evenings.SNUG + Evenings.CHEER * 6.0 and _news[-1] == "Evenings in here are even better now.")
+	var outdoors := _place(world, Kind.DRUM, _plot(world, Vector2i(3, 2)) + Vector2i(1, 0))
+	_place(world, first, outdoors.tile + Vector2i(0, -1))
+	_check("outdoors it does not", world.evenings.comfort(world, outdoors) == 1.0)
+	_skip_to(world, World.DAY_SECONDS)
+	_walk(world, world.evenings.seat(table, 2), 0.4)
+	world.building.is_aiming = false
+	world.you.face = Vector2.UP
+	_check("you can still sit down in there", world.target() == table)
+	world.use()
+	_advance(world, 45.0)
+	_check("with all of them your lantern burns for 150 seconds", is_equal_approx(world.lantern_lasts(), 150.0))
+	var p := world.helpers[0]
+	p.joy = Evenings.SNUG
+	var brisk := world.pace(p)
+	p.joy = world.you.joy
+	_check("but nobody runs around like mad", world.pace(p) == brisk)
+
+	# Glowcaps.
+	world = _new(3)
+	world.you.pack.add(Item.LANTERN)
+	var wild := world.glowcaps.duplicate().slice(0, 3)
+	for glowcap: Thing in wild:
+		world.you.pos = glowcap.centre() + Vector2(0.0, 0.6)
+		_press_at(world, glowcap.centre())
+	_check("you pick glowcaps with a click, and they share a slot", world.you.pack.count(Item.GLOWCAP) == 3 and world.you.pack.slots[1] == Vector2i(Item.GLOWCAP, 3))
+	_check("they are gone from there", wild.all(func(glowcap: Thing) -> bool: return not world.things.has(glowcap.tile) and not world.glowcaps.has(glowcap)))
+	world.you.pos = Vector2(26.5, 21.5)
+	_check("the stores have no use for them", not world.usable(world.stores))
+	_hold(world, Item.GLOWCAP)
+	_click(world, Vector2(26.5, 21.5))
+	var tile := Vector2i(26, 21)
+	_check("you can set one down right where you stand", world.things.has(tile) and world.things[tile].item == Item.GLOWCAP and not world.ways.is_solid(tile))
+	_check("and at home a click leaves it alone", not world.usable(world.things[tile]))
+	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS)
+	world.you.pack.remove(Item.LANTERN)
+	_advance(world, 60.0)
+	_check("in its light you are safe all night", world.falls == 0)
+	world.you.pack.add(Item.LANTERN)
+	world.oil = 0.5
+	_advance(world, 5.0)
+	_check("and your lantern rests", world.oil == 0.5)
+	_right_click(world, Vector2(tile) + World.MIDDLE)
+	_check("a right-click takes it back", not world.things.has(tile) and world.you.pack.count(Item.GLOWCAP) == 3)
+	_advance(world, 5.0)
+	_check("and then the lantern burns again", world.oil < 0.5)
 
 
 func _test_chores() -> void:
@@ -1184,6 +1279,8 @@ func _test_stuck() -> void:
 	# A world with no light at all in it.
 	world = _new(4)
 	world.lost = null
+	for glowcap: Thing in world.glowcaps.duplicate():
+		world._take_away(glowcap)
 	world._take_away(world.things[Planting.HOME.position])
 	world._after_building()
 	_skip_to(world, World.DAY_SECONDS + World.DUSK_SECONDS + 1.0)
@@ -1364,7 +1461,7 @@ func _test_anyhow() -> void:
 		world.helpers[0].chore = Item.WOOD
 		world.you.pos = Vector2(18.5, 22.5)
 		for k in 300:
-			world.you.pack.slots[0] = Vector2i([Item.WALL, Item.WALL, Item.WALL, Item.DOOR, Item.BED, Item.DRUM, Item.PLANKS, Item.PAVING, Item.FIRE][rng.randi_range(0, 8)] if world.fires.size() < 4 else Item.WALL, 1)
+			world.you.pack.slots[0] = Vector2i([Item.WALL, Item.WALL, Item.WALL, Item.DOOR, Item.BED, Item.DRUM, Item.PLANKS, Item.PAVING, Item.GLOWCAP, Item.GLOBE, Item.FIRE][rng.randi_range(0, 10)] if world.fires.size() < 4 else Item.WALL, 1)
 			world.you.pack.slots[1] = Vector2i(Item.WALL, 8)
 			for slot in range(2, World.SLOTS):
 				world.you.pack.slots[slot] = Pack.EMPTY
@@ -1384,7 +1481,7 @@ func _test_anyhow() -> void:
 			_advance(world, 0.4)
 			for tile: Vector2i in world.things:
 				var thing: Thing = world.things[tile]
-				sound = sound and tile in thing.tiles() and world.ways.is_solid(tile) == (thing.kind != Kind.DOOR)
+				sound = sound and tile in thing.tiles() and world.ways.is_solid(tile) == (not thing.kind in Ways.WALKED_OVER)
 			for tile: Vector2i in world.floors:
 				sound = sound and (not world.things.has(tile) or world.things[tile].item >= 0)
 			sound = sound and world.fires.all(func(fire: Thing) -> bool: return world.things[fire.tile] == fire) and world.building.corner == Building.NOWHERE

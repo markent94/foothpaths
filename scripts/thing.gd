@@ -9,6 +9,7 @@ var stock := 0  # pieces left to gather, or the wood on a fire
 var grow_in := 0.0  # until it is full again
 var burn := 0.0  # fire: seconds left in the wood that is burning
 var glow := 0.0  # fire and beacon: 0 for embers, 1 for a good blaze
+var holds := -1  # trunk: the keepsake that is in it, or was, as a World.Item
 var is_lit := false  # beacon: whether it burns again
 var blocks: Array[Rect2] = []  # wall: the parts of its tile that are in the way
 var joins := 0  # wall and door: a bit for each of Rooms.SIDES where the wall goes on

@@ -8,6 +8,7 @@ const TRAIL_PACE := 0.3  # how much faster a fully worn trail is than untrodden 
 const FLOOR_PACE := 1.5  # how many times as fast a floor is
 # How far what grows here reaches from the middle of its tile. For what you set down that is in Items. Anything else fills
 # its tile.
+const WALKED_OVER: Array[int] = [World.Kind.DOOR, World.Kind.GLOWCAP]  # these are in nobody's way
 const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5}
 
 var trails := PackedFloat32Array()  # 0..1 per trail cell: how trodden the ground is

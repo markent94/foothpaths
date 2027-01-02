@@ -3,12 +3,14 @@ extends RefCounted
 ## The time between work and bed: who sits where at the pastimes you set down, and what a good evening is worth.
 ##
 ## Everyone has a pastime they love. They enjoy any of them, but that one most. A good evening gives helpers
-## more spirit for the next day, and makes your lantern burn longer. It is better still in a rec room.
+## more spirit for the next day, and makes your lantern burn longer. It is better still in a rec room, and
+## with every keepsake that stands in there.
 
 const SEATS: Array[Vector2] = [Vector2(-0.85, 0.05), Vector2(0.85, 0.05), Vector2(0.0, 0.8)]  # from the middle of its tile
 const NEAR_HOME := 20.0  # how far from the stores people go for a pastime
 const JOY_SECONDS := 36.0  # until someone has had all the joy an evening can give
 const SNUG := 1.5  # how much better that is in a rec room
+const CHEER := 0.25  # and how much better again with each keepsake
 const LIKED := 0.5  # how much of that helpers get out of a pastime that is not the one they love
 const SPIRIT := 0.3  # how much faster a joy of 1 makes a helper, all the next day
 const GLOW := 0.5  # how much longer it makes your lantern burn
@@ -54,7 +56,7 @@ func free_chair(world: World, spot: Thing, p: Person) -> int:
 ## How much better a pastime is for the place it stands in.
 func comfort(world: World, spot: Thing) -> float:
 	var room := world.rooms.at(spot.tile)
-	return SNUG if room != null and room.is_rec_room() else 1.0
+	return SNUG + CHEER * room.keepsakes if room != null and room.is_rec_room() else 1.0
 
 
 ## The most joy someone can get out of a pastime.

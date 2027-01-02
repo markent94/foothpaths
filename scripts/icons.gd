@@ -9,6 +9,8 @@ const EDGE := Color("1d140e")
 static func item(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 	if which in Items.materials:
 		_material(on, which, at, u)
+	elif which in Items.keepsakes:
+		_keepsake(on, which, at, u)
 	else:
 		_made(on, which, at, u)
 
@@ -99,6 +101,15 @@ static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 				on.draw_circle(at + log * u, 0.14 * u, EDGE)
 				on.draw_circle(at + log * u, 0.11 * u, Look.CUT)
 			on.draw_line(at + Vector2(0.62, 0.12) * u, at + Vector2(0.7, 0.72) * u, Look.CREAM, 0.07 * u, true)
+		World.Item.GLOWCAP:
+			on.draw_circle(at + Vector2(0.5, 0.5) * u, 0.48 * u, Color(Look.GLOW, 0.22))
+			for cap: Array in [[0.3, 0.56, 0.17], [0.72, 0.62, 0.14], [0.52, 0.34, 0.22]]:
+				var top := at + Vector2(cap[0], cap[1]) * u
+				on.draw_line(top, Vector2(top.x, at.y + 0.9 * u), Look.CREAM, 0.1 * u, true)
+				var dome := PackedVector2Array()
+				for k in 13:
+					dome.append(top + Vector2.from_angle(PI + k * PI / 12.0) * Vector2(cap[2], cap[2] * 1.15) * u)
+				_shape(on, dome, Look.GLOW)
 		World.Item.GAMES:
 			_shape(on, _points(at, u, [0.1, 0.12, 0.9, 0.12, 0.9, 0.88, 0.1, 0.88]), Look.CREAM)
 			for k in 9:
@@ -120,14 +131,64 @@ static func _made(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
 			on.draw_circle(at + Vector2(0.5, 0.36) * u, 0.12 * u, Look.BLAZE)
 
 
+# These also stand in the valley like this, as big as the people there, so their outlines grow with them.
+static func _keepsake(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
+	var edge := maxf(1.0, 0.03 * u)
+	match which:
+		World.Item.CHAIR:
+			on.draw_arc(at + Vector2(0.5, 0.3) * u, 0.64 * u, PI * 0.24, PI * 0.76, 16, Look.BARK_DARK, 0.07 * u, true)
+			for leg: float in [0.3, 0.7]:
+				on.draw_line(at + Vector2(leg, 0.6) * u, at + Vector2(leg, 0.9) * u, Look.BARK, 0.07 * u, true)
+			_shape(on, _points(at, u, [0.24, 0.08, 0.76, 0.08, 0.78, 0.6, 0.22, 0.6]), Look.TIMBER, edge)
+			for slat: float in [0.37, 0.5, 0.63]:
+				on.draw_line(at + Vector2(slat, 0.14) * u, at + Vector2(slat, 0.52) * u, Look.LOG_DARK, 0.04 * u, true)
+			_shape(on, _points(at, u, [0.2, 0.54, 0.8, 0.54, 0.86, 0.7, 0.14, 0.7]), Look.RUG, edge)
+		World.Item.CLOCK:
+			_shape(on, _points(at, u, [0.28, 0.14, 0.5, 0.0, 0.72, 0.14, 0.72, 0.96, 0.28, 0.96]), Look.WALL_TOP, edge)
+			_shape(on, _points(at, u, [0.38, 0.5, 0.62, 0.5, 0.62, 0.86, 0.38, 0.86]), Look.BARK_DARK, edge)
+			on.draw_line(at + Vector2(0.5, 0.5) * u, at + Vector2(0.54, 0.72) * u, Look.BLAZE, 0.03 * u, true)
+			on.draw_circle(at + Vector2(0.54, 0.74) * u, 0.06 * u, Look.BLAZE)
+			on.draw_circle(at + Vector2(0.5, 0.29) * u, 0.17 * u, EDGE)
+			on.draw_circle(at + Vector2(0.5, 0.29) * u, 0.14 * u, Look.CREAM)
+			on.draw_polyline(_points(at, u, [0.5, 0.19, 0.5, 0.29, 0.57, 0.33]), EDGE, 0.035 * u, true)
+		World.Item.BOOKS:
+			_shape(on, _points(at, u, [0.08, 0.04, 0.92, 0.04, 0.92, 0.96, 0.08, 0.96]), Look.LOG, edge)
+			for shelf in 3:
+				var top := 0.1 + shelf * 0.28
+				on.draw_rect(Rect2(at + Vector2(0.14, top) * u, Vector2(0.72, 0.24) * u), Look.BARK_DARK)
+				for k in 6:
+					var tall := 0.2 - 0.03 * ((k * 2 + shelf) % 3)
+					on.draw_rect(Rect2(at + Vector2(0.16 + k * 0.115, top + 0.24 - tall) * u, Vector2(0.095, tall) * u), Look.COATS[(k * 3 + shelf * 2) % Look.COATS.size()])
+		World.Item.MUSIC:
+			_shape(on, _points(at, u, [0.16, 0.6, 0.84, 0.6, 0.84, 0.94, 0.16, 0.94]), Look.TIMBER, edge)
+			on.draw_line(at + Vector2(0.84, 0.78) * u, at + Vector2(0.97, 0.66) * u, Look.STEEL, 0.05 * u, true)
+			on.draw_line(at + Vector2(0.44, 0.6) * u, at + Vector2(0.5, 0.42) * u, Look.BARK_DARK, 0.08 * u, true)
+			_shape(on, _points(at, u, [0.46, 0.46, 0.56, 0.48, 0.88, 0.3, 0.78, 0.04, 0.5, 0.06, 0.34, 0.2]), Look.BLAZE, edge)
+			_shape(on, _points(at, u, [0.5, 0.06, 0.78, 0.04, 0.88, 0.3, 0.72, 0.26]), Look.FLAME.darkened(0.25), edge)
+		World.Item.GLOBE:
+			_shape(on, _points(at, u, [0.3, 0.96, 0.42, 0.84, 0.58, 0.84, 0.7, 0.96]), Look.BARK, edge)
+			on.draw_arc(at + Vector2(0.5, 0.44) * u, 0.4 * u, -PI * 0.4, PI * 0.6, 20, Look.LOG_DARK, 0.06 * u, true)
+			on.draw_circle(at + Vector2(0.5, 0.44) * u, 0.33 * u, EDGE)
+			on.draw_circle(at + Vector2(0.5, 0.44) * u, 0.3 * u, Look.WATER)
+			for land: Array in [[0.36, 0.3, 0.44, 0.22, 0.58, 0.28, 0.5, 0.42, 0.38, 0.44], [0.56, 0.5, 0.72, 0.44, 0.74, 0.56, 0.62, 0.66]]:
+				on.draw_colored_polygon(_points(at, u, land), Look.MEADOW_DARK)
+		World.Item.STOVE:
+			_shape(on, _points(at, u, [0.62, 0.0, 0.76, 0.0, 0.76, 0.4, 0.62, 0.4]), Look.ROCK.darkened(0.45), edge)
+			_shape(on, _points(at, u, [0.14, 0.4, 0.86, 0.4, 0.82, 0.9, 0.18, 0.9]), Look.ROCK.darkened(0.55), edge)
+			_shape(on, _points(at, u, [0.32, 0.54, 0.68, 0.54, 0.68, 0.78, 0.32, 0.78]), Look.FLAME, edge)
+			on.draw_colored_polygon(_points(at, u, [0.4, 0.78, 0.5, 0.58, 0.6, 0.78]), Look.BLAZE)
+			_shape(on, _points(at, u, [0.24, 0.4, 0.28, 0.22, 0.46, 0.22, 0.5, 0.4]), Look.STEEL, edge)
+			on.draw_arc(at + Vector2(0.37, 0.2) * u, 0.08 * u, PI, TAU, 8, EDGE, 0.03 * u, true)
+
+
 static func _handle(on: CanvasItem, at: Vector2, u: float) -> void:
 	on.draw_line(at + Vector2(0.16, 0.92) * u, at + Vector2(0.7, 0.2) * u, Look.LOG, 0.1 * u, true)
 
 
-static func _shape(on: CanvasItem, points: PackedVector2Array, fill: Color) -> void:
+static func _shape(on: CanvasItem, points: PackedVector2Array, fill: Color, edge := 1.0) -> void:
 	on.draw_colored_polygon(points, fill)
 	points.append(points[0])
-	on.draw_polyline(points, EDGE, 1.0, true)
+	on.draw_polyline(points, EDGE, edge, true)
 
 
 static func _points(at: Vector2, u: float, flat: Array) -> PackedVector2Array:

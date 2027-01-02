@@ -142,8 +142,8 @@ func _draw_site() -> void:
 		tiles.append_array(_world.evenings.seat_tiles(tile))
 	for t in tiles:
 		_mark(t, building.can_set_down(_world) or _world.rooms.is_piece(_world.things, t))
-	if item == World.Item.FIRE:
-		draw_arc((Vector2(tile) + World.MIDDLE) * T, World.FIRE_LIGHT * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
+	if item in [World.Item.FIRE, World.Item.GLOWCAP]:
+		draw_arc((Vector2(tile) + World.MIDDLE) * T, (World.FIRE_LIGHT if item == World.Item.FIRE else World.GLOWCAP_LIGHT) * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
 	if item == World.Item.BED:
 		Icons.item(self, item, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
 	elif item == World.Item.WALL:

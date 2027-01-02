@@ -15,6 +15,12 @@ static func next(world: World) -> PackedStringArray:
 	if you.pos.x > World.GLOOM_FROM:
 		if not world.has_lantern():
 			return ["Too dark in here", "Murks live in these woods, and they will catch you without a light. Make a lantern first."]
+		for trunk in world.trunks:
+			if trunk.stock > 0 and trunk.centre().distance_to(you.pos) < 5.0:
+				return ["An old trunk", "Somebody left it here long ago. Press E at it, or click it, to see what is inside."]
+		for item: int in Items.keepsakes:
+			if you.pack.count(item) > 0 and not world.following:
+				return ["Bring the %s home" % Items.name[item], "Once it stands in a rec room, every evening in there is better. But if the dark catches you, it will be back in its trunk."]
 		if world.lost != null:
 			return ["Follow the voice", "Someone is calling. Your lantern burns for about %d seconds, and less than that deep in the woods." % world.lantern_lasts()]
 		for beacon in world.beacons:
@@ -90,6 +96,9 @@ static func next(world: World) -> PackedStringArray:
 		if world.lit_beacons() == 0:
 			return ["Light an old beacon", "Take the log bundle into the woods. The first beacon stands in the clearing where you found the lost one."]
 		return ["Light the next beacon", "Take the log bundle along the way east. Your lantern lasts longer after a good evening, and fills up beside the beacons that burn."]
+	var closed := world.trunks.filter(func(trunk: Thing) -> bool: return trunk.stock > 0).size()
+	if closed > 0:
+		return ["Look for old trunks", "There %s still %d in the woods, where the side ways end. Look for a glow beside them." % ["is" if closed == 1 else "are", closed]]
 	return ["Everyone is home", "The old beacons burn, and you have a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 

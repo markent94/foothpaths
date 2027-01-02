@@ -90,6 +90,15 @@ func _draw() -> void:
 			_draw_flowers()
 		World.Kind.BEACON:
 			_draw_beacon()
+		World.Kind.TRUNK:
+			_draw_trunk()
+		World.Kind.GLOWCAP:
+			_shadow(0.3)
+			Icons.item(self, thing.item, Vector2(-0.34, -0.5) * T, 0.68 * T)
+		_:
+			if thing.item in Items.keepsakes:
+				_shadow(0.5)
+				Icons.item(self, thing.item, Vector2(-0.6, -0.92) * T, 1.2 * T)
 
 
 func _shadow(radius: float) -> void:
@@ -317,6 +326,19 @@ func _draw_fire() -> void:
 	for k in thing.stock:
 		line(Vector2(-0.2 + k * 0.08, 0.14), Vector2(-0.16 + k * 0.08, 0.0), Look.LOG, 0.07)
 	_draw_flames(Vector2.ZERO, 1.0)
+
+
+func _draw_trunk() -> void:
+	_shadow(0.6)
+	box(-0.46, -0.3, 0.92, 0.52, Look.LOG, Look.INK)
+	if thing.stock > 0:
+		poly(PackedVector2Array([Vector2(-0.48, -0.28), Vector2(-0.42, -0.56), Vector2(0.42, -0.56), Vector2(0.48, -0.28)]), Look.TIMBER, Look.INK)
+	else:  # the lid is thrown back
+		box(-0.48, -0.78, 0.96, 0.34, Look.LOG_DARK, Look.INK)
+		box(-0.42, -0.44, 0.84, 0.18, Look.INK)
+	for x: float in [-0.28, 0.2]:
+		box(x, -0.28, 0.08, 0.48, Look.STEEL.darkened(0.4))
+	box(-0.07, -0.34, 0.14, 0.16, Look.BLAZE, Look.INK, 0.03)
 
 
 # A tower of old stones with an iron basket on top.

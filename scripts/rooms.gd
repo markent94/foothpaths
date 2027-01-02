@@ -18,6 +18,7 @@ class Room:
 	var tiles := {}  # Vector2i -> true
 	var has_door := false
 	var pastimes := 0
+	var keepsakes := 0
 
 	func is_rec_room() -> bool:
 		return has_door and pastimes >= REC_ROOM
@@ -52,6 +53,14 @@ func count_with_door() -> int:
 
 func rec_rooms() -> Array[Room]:
 	return all.filter(func(room: Room) -> bool: return room.is_rec_room())
+
+
+## How many keepsakes stand where they make evenings better.
+func keepsakes_in_use() -> int:
+	var many := 0
+	for room in rec_rooms():
+		many += room.keepsakes
+	return many
 
 
 ## Works out what the walls and doors close off, and how they join up.
@@ -91,6 +100,8 @@ func _fill(things: Dictionary, from: Vector2i, seen: Dictionary) -> void:
 			closed = false
 		if thing != null and thing.item in Items.does:
 			room.pastimes += 1
+		if thing != null and thing.item in Items.keepsakes:
+			room.keepsakes += 1
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				var beside := tile + Vector2i(x, y)

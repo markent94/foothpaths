@@ -8,7 +8,7 @@ const VEILED := 0.45  # how solid a tree looks while you are behind it
 const CHIPS := {
 	World.Kind.TREE: Look.CUT, World.Kind.ROCK: Look.ROCK_LIGHT, World.Kind.BUSH: Look.BUSH,
 	World.Kind.POND: Look.WATER_LIGHT, World.Kind.FIRE: Look.BLAZE, World.Kind.STORES: Look.CREAM_DIM,
-	World.Kind.BENCH: Look.CUT, World.Kind.BEACON: Look.BLAZE,
+	World.Kind.BENCH: Look.CUT, World.Kind.BEACON: Look.BLAZE, World.Kind.GLOWCAP: Look.GLOW,
 }  # everything you set down gives chips of wood
 
 var overlay: Overlay
@@ -142,9 +142,13 @@ func _darkness() -> float:
 
 func _fall_dark() -> void:
 	var pools := PackedVector4Array()
-	for l in _world.lights:
-		if pools.size() < MAX_LIGHTS:
-			pools.append(Vector4(l.x, l.y, l.z + (sin(_time * 7.0 + l.x) + sin(_time * 11.3)) * 0.05, 1.0))
+	var closest := _world.lights.duplicate()
+	if closest.size() > MAX_LIGHTS:
+		var you := _world.you.pos
+		closest.sort_custom(func(a: Vector3, b: Vector3) -> bool: return you.distance_to(Vector2(a.x, a.y)) - a.z < you.distance_to(Vector2(b.x, b.y)) - b.z)
+		closest.resize(MAX_LIGHTS)
+	for l: Vector3 in closest:
+		pools.append(Vector4(l.x, l.y, l.z + (sin(_time * 7.0 + l.x) + sin(_time * 11.3)) * 0.05, 1.0))
 	var sheet: ShaderMaterial = _night.material
 	sheet.set_shader_parameter("light_count", pools.size())
 	pools.resize(MAX_LIGHTS)

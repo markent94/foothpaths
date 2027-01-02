@@ -10,8 +10,11 @@ extends Object
 ##                              its tile if it does not fill it, and where it is best put
 ##   does, wish, story          pastimes: what you do there, and what people who love it say before and after they have it
 ##   is_floor                   what you lay on the ground, under everything else
+##   is_small                   what you find in the woods, and can carry several of in a slot
+##   is_keepsake                what you find in a trunk, and what makes a rec room better
 
 const COMPANY := "Close to the fire is nice, and two in one room is even better."
+const KEEPSAKE := "In a rec room it makes every evening better."
 
 const ALL := {
 	World.Item.FOOD: {
@@ -112,6 +115,36 @@ const ALL := {
 		wish = "We had flowers by our door back home. I loved looking after them.",
 		story = "My mother grew these. Now it smells like home here, too.",
 	},
+
+	# What you find in the woods: a light to put anywhere, and then the keepsakes.
+	World.Item.GLOWCAP: {
+		name = "glowcap", about = "It shines in the dark, wherever you set it down.",
+		becomes = World.Kind.GLOWCAP, is_small = true,
+	},
+	World.Item.CHAIR: {
+		name = "rocking chair", about = "It creaks a little. Somebody must have loved it.",
+		becomes = World.Kind.CHAIR, girth = 0.36, tip = KEEPSAKE, is_keepsake = true,
+	},
+	World.Item.CLOCK: {
+		name = "tall clock", about = "It still ticks, after all these years.",
+		becomes = World.Kind.CLOCK, girth = 0.3, tip = KEEPSAKE, is_keepsake = true,
+	},
+	World.Item.BOOKS: {
+		name = "bookcase", about = "Old stories, and hardly any mice got to them.",
+		becomes = World.Kind.BOOKS, girth = 0.42, tip = KEEPSAKE, is_keepsake = true,
+	},
+	World.Item.MUSIC: {
+		name = "gramophone", about = "It plays three songs, and a bit of a fourth.",
+		becomes = World.Kind.MUSIC, girth = 0.36, tip = KEEPSAKE, is_keepsake = true,
+	},
+	World.Item.GLOBE: {
+		name = "globe", about = "Nobody can find this valley on it.",
+		becomes = World.Kind.GLOBE, girth = 0.34, tip = KEEPSAKE, is_keepsake = true,
+	},
+	World.Item.STOVE: {
+		name = "stove", about = "With a kettle on top. Tea for everyone!",
+		becomes = World.Kind.STOVE, girth = 0.38, tip = KEEPSAKE, is_keepsake = true,
+	},
 }
 
 # One of these for each of the above, with only the items that have it: Items.cost[item], or item in Items.cost.
@@ -130,12 +163,13 @@ static var does := _all_with("does")
 static var wish := _all_with("wish")
 static var story := _all_with("story")
 static var floors := _all_with("is_floor").keys()
-static var materials := tool.keys()  # what you gather; the rest is made
+static var keepsakes := _all_with("is_keepsake").keys()
+static var materials := tool.keys()  # what you gather; the rest is made or found
 
 
-## Whether more than one fits in a slot: that goes for what you gather, and for what you make several of at once.
+## Whether more than one fits in a slot: that goes for what you gather, what you make several of at once, and what is small.
 static func stacks(item: int) -> bool:
-	return item in tool or item in batch
+	return item in tool or item in batch or ALL[item].has("is_small")
 
 
 static func _all_with(what: String) -> Dictionary:

@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --path . --fixed-fps 30 --disable-vsync --resolution 1280x720 -s tests/play.gd -- first
 ## or all of them at once, with the checks, by way of tests/run_all.gd. The screenshots end up in tests/out.
 
-const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away", "beacons"]
+const PARTS: Array[String] = ["first", "second", "extras", "state", "evening", "rooms", "rec", "held", "floors", "away", "beacons", "finds"]
 const OUT := "res://tests/out/"
 const STEPS := {KEY_W: Vector2.UP, KEY_S: Vector2.DOWN, KEY_A: Vector2.LEFT, KEY_D: Vector2.RIGHT}
 
@@ -246,15 +246,15 @@ func _put(item: int, at: Vector2) -> void:
 	await _click(at + Vector2(0.0, 1.5))
 
 
-func _open_ground(size: Vector2i) -> Vector2i:
+func _open_ground(size: Vector2i, around := 1) -> Vector2i:
 	var best := Vector2i.ZERO
 	for y in range(4, 34):
 		for x in range(4, 34):
 			if best != Vector2i.ZERO and _world.stores.centre().distance_to(Vector2(x, y)) >= _world.stores.centre().distance_to(best):
 				continue
 			var open := true
-			for ty in range(y - 1, y + size.y + 1):
-				for tx in range(x - 1, x + size.x + 1):
+			for ty in range(y - around, y + size.y + around):
+				for tx in range(x - around, x + size.x + around):
 					open = open and _world.building.trouble(_world, World.Item.FIRE, Vector2i(tx, ty)) == ""
 			if open:
 				best = Vector2i(x, y)
@@ -826,3 +826,62 @@ func _play_beacons() -> void:
 	await _wait(func() -> bool: return _world.phase_left() < 25.0, 60.0)
 	await _hint("126_five_at_home")
 	_note("people %d, needs %s" % [_world.helpers.size(), _world.you.needs])
+
+
+# What people left in the woods, and glowcaps: finding them, and what they do for your home.
+func _play_finds() -> void:
+	_world.store = PackedInt32Array([40, 40, 90, 40])
+	await _two_others()
+	await _make(World.Item.LANTERN)
+	await _make(World.Item.AXE)
+	var trunk := _world.trunks[0]
+	var glow := _world.glowcaps.filter(func(glowcap: Thing) -> bool: return glowcap.centre().distance_to(trunk.centre()) < 3.0)
+	await _walk(trunk.centre() + (_world.ways.route(_world.you.pos, trunk.centre())[-2] - trunk.centre()).limit_length(3.0), 0.3)
+	await _hint("130_trunk")
+	await _walk(trunk.centre(), 1.2)
+	await _point(trunk.centre())
+	await _shot("131_open_it")
+	await _click(trunk.centre())
+	await _hint("132_found")
+	for glowcap: Thing in glow:
+		await _walk(glowcap.centre(), 0.8)
+		await _click(glowcap.centre())
+	_note("glowcaps %d, oil %.2f, falls %d" % [_world.you.pack.count(World.Item.GLOWCAP), _world.oil, _world.falls])
+	await _walk(Vector2(20.5, 22.5), 0.4)
+	var inside := Rect2i(_open_ground(Vector2i(7, 8), 0) + Vector2i.ONE, Vector2i(5, 5))
+	await _walk(Rect2(inside).get_center(), 0.2)
+	await _make(World.Item.WALL, "", 3)
+	await _make(World.Item.DOOR)
+	await _build_room(inside)
+	await _take(World.Item.DOOR)
+	await _click(Vector2(inside.position) + Vector2(1.5, 5.5))
+	await _walk(Vector2(inside.position) + Vector2(1.5, 3.5), 0.2)
+	_world.add(World.Kind.GAMES, inside.position + Vector2i(2, 0))
+	_world.add(World.Kind.DRUM, inside.position + Vector2i(2, 2))
+	_world._after_building()
+	await _take(trunk.holds)
+	await _point(Vector2(inside.position) + Vector2(0.5, 0.5))
+	await _shot("133_keepsake_site")
+	await _click(Vector2(inside.position) + Vector2(0.5, 0.5))
+	_note("keepsakes in use %d" % _world.rooms.keepsakes_in_use())
+	await _take(World.Item.GLOWCAP)
+	await _point(Vector2(inside.position) + Vector2(4.5, 4.5))
+	await _shot("134_glowcap_site")
+	var others := Items.keepsakes.filter(func(item: int) -> bool: return item != trunk.holds)
+	var spots: Array[Vector2i] = [Vector2i(4, 1), Vector2i(4, 2), Vector2i(4, 4), Vector2i(0, 2), Vector2i(0, 3)]
+	for k in others.size():
+		_world.add(Items.becomes[others[k]], inside.position + spots[k])
+	_world._after_building()
+	for k in 5:
+		if not _world.things.has(Vector2i(inside.position.x - 1 + k * 3, inside.end.y + 2)):
+			_world.add(World.Kind.GLOWCAP, Vector2i(inside.position.x - 1 + k * 3, inside.end.y + 2))
+	_world.fires[0].stock = 6
+	_world.time += World.DAY_SECONDS - 2.0 - fposmod(_world.time, World.CYCLE)
+	await _walk(Vector2(inside.position) + Vector2(1.5, 3.6), 0.2)
+	await _wait(func() -> bool: return _world.phase() == World.Phase.DUSK)
+	await _click(_world.evenings.spots[1].centre())
+	await _wait(func() -> bool: return _world.phase_left() < 4.0, 60.0)
+	await _hint("135_all_six")
+	_note("lantern lasts %.0f s, joy %.2f" % [_world.lantern_lasts(), _world.you.joy])
+	await _wait(func() -> bool: return _world.phase() == World.Phase.NIGHT and _world.phase_left() < World.NIGHT_SECONDS - 4.0, 60.0)
+	await _shot("136_glowcaps_at_night")

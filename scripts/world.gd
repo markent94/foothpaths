@@ -6,7 +6,8 @@ extends RefCounted
 ## break stone, feed the fire. At the workbench you make tools, which speed up your own chores. But give
 ## someone a tool and they take that chore over from then on, in their own way. The first of them is a
 ## stranger who sees your fire at dusk; another is lost in the woods to the east, where it is dark even
-## by day. Old beacons stand in those woods. Every one that you light burns for good, and brings someone new.
+## by day. Old beacons stand in those woods. Every one that you light burns for good, and brings someone new. Off the way
+## to them you find glowcaps, which shine wherever you put them, and trunks with keepsakes for your home.
 ##
 ## Everything you carry sits in the slots of your pack, and one of those slots is in your hand. That is
 ## what you give away or set down, or put away in the stores. The use key uses what is closest; the mouse
@@ -31,8 +32,8 @@ signal said(who: Person, line: String)
 signal told(text: String)  # news worth a line across the screen
 signal bench_used  # you want to make something
 
-enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS, PLANKS, PAVING, LOGS }
-enum Kind { TREE, BUSH, ROCK, POND, THICKET, STORES, BENCH, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS, BEACON }
+enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS, PLANKS, PAVING, LOGS, GLOWCAP, CHAIR, CLOCK, BOOKS, MUSIC, GLOBE, STOVE }
+enum Kind { TREE, BUSH, ROCK, POND, THICKET, STORES, BENCH, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS, BEACON, TRUNK, GLOWCAP, CHAIR, CLOCK, BOOKS, MUSIC, GLOBE, STOVE }
 enum Phase { DAY, DUSK, NIGHT }
 enum Doing { STANDING, WALKING, WORKING, SITTING, PLAYING, ASLEEP }
 
@@ -53,7 +54,7 @@ const WEAK_PACE := 0.6  # how fast you walk, and helpers walk and work, while we
 const REACH := 1.35  # how far you can use things from
 const NEXT_TO := 1.6  # how far apart the middles of two tiles side by side are at most, and a little more
 const PEOPLE_FIRST := 0.4  # how much closer people count as being, so that you can talk beside a fire
-const STANDS := {Kind.TREE: 2, Kind.BEACON: 2, Kind.POND: 0, Kind.BED: 0}  # how many tiles up something can be pointed at; 1 if not listed
+const STANDS := {Kind.TREE: 2, Kind.BEACON: 2, Kind.POND: 0, Kind.BED: 0, Kind.GLOWCAP: 0}  # how many tiles up something can be pointed at; 1 if not listed
 const SLOTS := 8  # in your pack
 const STACK := 8  # how many of the same piece fit in a slot
 const THEIR_ROOM := 4  # how many pieces a helper carries
@@ -79,12 +80,13 @@ const BURN_SECONDS := 28.0  # how long one wood burns
 const FIRE_LIGHT := 6.5
 const EMBER_LIGHT := 2.2  # a fire with nothing to burn
 const BEACON_LIGHT := 9.0
+const GLOWCAP_LIGHT := 2.0
 const CANDLE_LIGHT := 1.7  # beside whoever is lost
 const LANTERN_LIGHT := 3.8
 const LANTERN_SECONDS := 60.0
 const LANTERN_LOW := 15.0  # it shrinks over this many last seconds
 const FAR_OUT := 10.0  # how far from the meadow or a lit beacon it starts to burn faster
-const THIRST := 0.2  # and how much faster for every tile beyond that
+const THIRST := 0.3  # and how much faster for every tile beyond that
 const REFILL_SECONDS := 4.0
 const REFILL_FROM := 3.0  # how close to a fire it fills up
 
@@ -107,6 +109,8 @@ var floors := {}  # Vector2i -> the Item it is laid with
 var ways := Ways.new(things, floors)
 var fires: Array[Thing] = []
 var beacons: Array[Thing] = []  # from the closest to the furthest
+var trunks: Array[Thing] = []
+var glowcaps: Array[Thing] = []  # the wild ones, and those that you have set down
 var sources: Array[Thing] = []  # everything people gather from
 var stores: Thing
 var bench: Thing
@@ -147,8 +151,8 @@ func _init(map_seed: int) -> void:
 	Planting.home(self)
 	stores = add(Kind.STORES, Vector2i(18, 19))
 	bench = add(Kind.BENCH, Vector2i(15, 19))
-	hideout = Planting.woods(self, _rng)
 	Planting.meadow(self, _rng)
+	hideout = Planting.woods(self, _rng)
 	Planting.road(ways)
 
 	you = Person.new()
@@ -260,11 +264,13 @@ func _find_lights() -> Array[Vector3]:
 	for beacon in beacons:
 		if beacon.is_lit:
 			found.append(_light(beacon.centre(), BEACON_LIGHT * beacon.glow))
+	for glowcap in glowcaps:
+		found.append(_light(glowcap.centre(), GLOWCAP_LIGHT))
 	for room in rooms.all:
 		found.append(room.light())
 	if lost != null:
 		found.append(_light(hideout, CANDLE_LIGHT))
-	if lantern_light() > 0.0:
+	if lantern_light() > 0.0:  # yours always comes last
 		found.append(_light(you.pos, lantern_light()))
 	return found
 
@@ -293,7 +299,7 @@ func _step_lantern(dt: float) -> void:
 	var flames := fires + beacons.filter(func(b: Thing) -> bool: return b.is_lit)
 	if flames.any(func(f: Thing) -> bool: return f.centre().distance_to(you.pos) < REFILL_FROM) or rooms.at(Vector2i(you.pos.floor())) != null:
 		oil = minf(1.0, oil + dt / REFILL_SECONDS)
-	elif lantern_light() > 0.0 and is_dark(you.pos):
+	elif lantern_light() > 0.0 and is_dark(you.pos) and not lights.slice(0, -1).any(func(l: Vector3) -> bool: return you.pos.distance_to(Vector2(l.x, l.y)) < l.z):
 		oil = maxf(0.0, oil - dt * lantern_thirst(you.pos) / lantern_lasts())
 		var is_thirsty := lantern_thirst(you.pos) > 2.0
 		if is_thirsty and not _was_thirsty:
@@ -389,6 +395,10 @@ func prompt(what: Variant) -> Array:
 			return ["Add wood, %s" % level, true] if have(Item.WOOD) > 0 else ["Needs wood, %s" % level, false]
 		if what.kind == Kind.BEACON:
 			return ["Light the beacon", true] if you.pack.count(Item.LOGS) > 0 else ["Needs a log bundle", false]
+		if what.kind in [Kind.TRUNK, Kind.GLOWCAP]:
+			if you.pack.room_for(what.holds if what.kind == Kind.TRUNK else what.item) < 0:
+				return ["Your pack is full", false]
+			return ["Open the trunk" if what.kind == Kind.TRUNK else "Pick the glowcap", true]
 		if what.item in Items.does and phase() == Phase.DAY:
 			return ["Wait until evening", false]
 		if what.item in Items.does:
@@ -449,6 +459,12 @@ func use() -> void:
 		bench_used.emit()
 	elif what is Thing and what.kind == Kind.BEACON and prompt(what)[1]:
 		_light_beacon(what)
+	elif what is Thing and what.kind == Kind.TRUNK and prompt(what)[1]:
+		_open_trunk(what)
+	elif what is Thing and what.kind == Kind.GLOWCAP and prompt(what)[1]:
+		_take_away(what)
+		hand = you.pack.add(what.item)
+		gained.emit(you.pos, what.item)
 	elif what is Thing and what.kind == Kind.BED and prompt(what)[1]:
 		you.bed = what
 		rooms.share(self)
@@ -466,6 +482,13 @@ func _light_beacon(beacon: Thing) -> void:
 	beacon.is_lit = true
 	struck.emit(beacon)
 	told.emit("The old beacon burns again. Someone is bound to see it.")
+
+
+func _open_trunk(trunk: Thing) -> void:
+	trunk.stock = 0
+	hand = you.pack.add(trunk.holds)
+	struck.emit(trunk)
+	told.emit("You found a %s! Now bring it home." % Items.name[trunk.holds])
 
 
 func lit_beacons() -> int:
@@ -562,6 +585,7 @@ func _take_away(thing: Thing) -> void:
 		things.erase(tile)
 		ways.open(tile)
 	fires.erase(thing)
+	glowcaps.erase(thing)
 	evenings.spots.erase(thing)
 	rooms.pieces.erase(thing)
 	rooms.beds.erase(thing)
@@ -573,6 +597,7 @@ func _after_building() -> void:
 	var closed := rooms.all.size()
 	var finished := rooms.count_with_door()
 	var festive := rooms.rec_rooms().size()
+	var keepsakes := rooms.keepsakes_in_use()
 	rooms.survey(things)
 	if rooms.count_with_door() > finished:
 		told.emit("That makes a room! Put as many beds in it as you like.")
@@ -581,6 +606,8 @@ func _after_building() -> void:
 	rooms.share(self)
 	if rooms.rec_rooms().size() > festive:
 		told.emit("Now you have a rec room! Evenings are better in here.")
+	elif rooms.keepsakes_in_use() > keepsakes:
+		told.emit("Evenings in here are even better now.")
 	_look_for_a_way_out()
 	rebuilt.emit()
 
@@ -602,9 +629,13 @@ func _pay(cost: Dictionary) -> void:
 ## Whether there is anything to do at a thing right now.
 func usable(thing: Thing) -> bool:
 	if thing.kind == Kind.STORES:
-		return you.pack.gathered() > 0 or held() >= 0
+		return you.pack.gathered() > 0 or held() in Items.cost  # what you found has its place in your home instead
 	if thing.kind == Kind.BEACON:
 		return not thing.is_lit
+	if thing.kind == Kind.TRUNK:
+		return thing.stock > 0
+	if thing.kind == Kind.GLOWCAP:  # at home you take them back the way you take back everything else
+		return thing.tile.x > GLOOM_FROM
 	if thing.item in Items.does:
 		return thing != you.spot
 	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE, Kind.BED]
@@ -769,7 +800,7 @@ func pace(p: Person) -> float:
 func _vigour(p: Person) -> float:
 	if p == you:
 		return WEAK_PACE if p.lack(0.0) >= 0 else 1.0
-	return (WEAK_PACE if p.lack(HELPERS_LOW) >= 0 else 1.0) * (1.0 + Evenings.SPIRIT * p.joy)
+	return (WEAK_PACE if p.lack(HELPERS_LOW) >= 0 else 1.0) * (1.0 + Evenings.SPIRIT * minf(p.joy, Evenings.SNUG))
 
 
 # ---- where people gather and sleep ----
@@ -847,14 +878,20 @@ func _step_lost(dt: float) -> void:
 
 # ---- the dark ----
 
-## The dark has caught you: you come round at home, and what you gathered is gone, and so is a log bundle. Everything else
-## stays with you.
+## The dark has caught you: you come round at home, and what you gathered is gone, and so is a log bundle. Keepsakes are
+## back in their trunks. Everything else stays with you.
 func fall() -> void:
 	falls += 1
-	var lost_too := " You lost your log bundle." if you.pack.count(Item.LOGS) > 0 else " You lost what you gathered." if you.pack.gathered() > 0 else ""
+	var keepsakes := Items.keepsakes.filter(func(item: int) -> bool: return you.pack.count(item) > 0)
+	var lost_too := " The %s is back in its trunk." % Items.name[keepsakes[0]] if not keepsakes.is_empty() else " You lost your log bundle." if you.pack.count(Item.LOGS) > 0 else " You lost what you gathered." if you.pack.gathered() > 0 else ""
 	told.emit("The dark caught you.%s" % lost_too)
 	you.pack.drop_gathered()
 	you.pack.remove(Item.LOGS)
+	for trunk in trunks:
+		if you.pack.count(trunk.holds) > 0:
+			you.pack.remove(trunk.holds)
+			trunk.stock = 1
+			regrown.emit(trunk)
 	you.rest = 0.0
 	if following:
 		following = false
@@ -874,12 +911,17 @@ func add(kind: int, tile: Vector2i) -> Thing:
 	thing.stock = YIELD.get(kind, 0)
 	for t in thing.tiles():
 		things[t] = thing
-		if kind != Kind.DOOR:
+		if not kind in Ways.WALKED_OVER:
 			ways.close(t)
 	if kind == Kind.FIRE:
 		fires.append(thing)
 	if kind == Kind.BEACON:
 		beacons.append(thing)
+	if kind == Kind.TRUNK:
+		thing.stock = 1
+		trunks.append(thing)
+	if kind == Kind.GLOWCAP:
+		glowcaps.append(thing)
 	if thing.item in Items.does:
 		evenings.spots.append(thing)
 	if kind in [Kind.WALL, Kind.DOOR]:
