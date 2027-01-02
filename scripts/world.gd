@@ -83,11 +83,15 @@ const CANDLE_LIGHT := 1.7  # beside whoever is lost
 const LANTERN_LIGHT := 3.8
 const LANTERN_SECONDS := 60.0
 const LANTERN_LOW := 15.0  # it shrinks over this many last seconds
+const FAR_OUT := 10.0  # how far from the meadow or a lit beacon it starts to burn faster
+const THIRST := 0.2  # and how much faster for every tile beyond that
 const REFILL_SECONDS := 4.0
 const REFILL_FROM := 3.0  # how close to a fire it fills up
 
 const CALL_EVERY := 6.0  # how often the lost one calls out
 const CALL_CARRIES := 32.0
+
+const ONLY_ONE := {Item.LANTERN: "You have a lantern already.", Item.LOGS: "You can only carry one log bundle at a time."}
 
 const WELL_SUITED := "This is what I do best. Leave it to me."
 const ILL_SUITED := "I'll manage. I'd be quicker with a %s, mind."
@@ -129,6 +133,7 @@ var shut_in := false  # there is no way from you to the stores
 var _growing: Array[Thing] = []
 var _busy_with: Thing  # what you are working on while the use key is down
 var _call_in := 2.0
+var _was_thirsty := false  # your lantern has just burned at twice its speed
 var _crumbs := PackedVector2Array()  # your steps, for whoever follows you
 var _folk: Folk
 var _rng := RandomNumberGenerator.new()
@@ -232,6 +237,15 @@ func lantern_lasts() -> float:
 	return LANTERN_SECONDS * (1.0 + Evenings.GLOW * you.joy)
 
 
+## How much faster than usual a lantern burns somewhere: the further into the woods and from any lit beacon, the faster.
+func lantern_thirst(at: Vector2) -> float:
+	var away := at.x - GLOOM_FROM
+	for beacon in beacons:
+		if beacon.is_lit:
+			away = minf(away, at.distance_to(beacon.centre()))
+	return 1.0 + THIRST * maxf(0.0, away - FAR_OUT)
+
+
 ## How far your lantern reaches right now; 0 while it is not burning.
 func lantern_light() -> float:
 	if not has_lantern() or oil <= 0.0 or you.doing == Doing.ASLEEP or not (is_dark(you.pos) or phase() == Phase.DUSK):
@@ -280,7 +294,11 @@ func _step_lantern(dt: float) -> void:
 	if flames.any(func(f: Thing) -> bool: return f.centre().distance_to(you.pos) < REFILL_FROM) or rooms.at(Vector2i(you.pos.floor())) != null:
 		oil = minf(1.0, oil + dt / REFILL_SECONDS)
 	elif lantern_light() > 0.0 and is_dark(you.pos):
-		oil = maxf(0.0, oil - dt / lantern_lasts())
+		oil = maxf(0.0, oil - dt * lantern_thirst(you.pos) / lantern_lasts())
+		var is_thirsty := lantern_thirst(you.pos) > 2.0
+		if is_thirsty and not _was_thirsty:
+			told.emit("Your lantern burns much faster this far out.")
+		_was_thirsty = is_thirsty
 		var after := oil * lantern_lasts()
 		if before >= lantern_lasts() * 0.5 and after < lantern_lasts() * 0.5:
 			told.emit("Your lantern is half empty.")
@@ -482,8 +500,8 @@ func batch(item: int) -> int:
 
 ## What keeps you from making something, or from taking it out, or an empty text if nothing does.
 func why_not(item: int) -> String:
-	if item == Item.LANTERN and has_lantern():
-		return "You have a lantern already."
+	if item in ONLY_ONE and you.pack.count(item) > 0:
+		return ONLY_ONE[item]
 	var needs := PackedStringArray()
 	for material: int in Items.cost[item] if not kept.has(item) else {}:
 		if have(material) < Items.cost[item][material]:
@@ -829,17 +847,20 @@ func _step_lost(dt: float) -> void:
 
 # ---- the dark ----
 
-## The dark has caught you: you come round at home, and whatever you gathered is gone. What you made stays with you.
+## The dark has caught you: you come round at home, and what you gathered is gone, and so is a log bundle. Everything else
+## stays with you.
 func fall() -> void:
 	falls += 1
+	var lost_too := " You lost your log bundle." if you.pack.count(Item.LOGS) > 0 else " You lost what you gathered." if you.pack.gathered() > 0 else ""
+	told.emit("The dark caught you.%s" % lost_too)
 	you.pack.drop_gathered()
+	you.pack.remove(Item.LOGS)
 	you.rest = 0.0
 	if following:
 		following = false
 		lost.pos = hideout
 		lost.doing = Doing.SITTING
 	_go_to_bed()
-	told.emit("The dark caught you. You lost what you gathered.")
 
 
 # ---- what stands in the valley ----

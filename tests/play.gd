@@ -812,9 +812,9 @@ func _play_beacons() -> void:
 	_note("lit %d, log bundles left %d" % [_world.lit_beacons(), _world.you.pack.count(World.Item.LOGS)])
 	await _walk(_world.beacons[1].centre() + Vector2(1.6, 2.2), 0.3)
 	await _hint("125_next_one")
-	await _rate("by the second beacon")
-	await _wait(func() -> bool: return _world.oil < 0.9)
 	_note("oil at the second beacon %.2f, falls %d" % [_world.oil, _world.falls])
+	_world.oil = 1.0
+	await _rate("by the second beacon")
 	_world.you.pos = Vector2(18.5, 24.0)
 	for k in 3:
 		_world.beacons[k].is_lit = true

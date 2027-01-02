@@ -42,7 +42,7 @@ const ALL := {
 		becomes = World.Kind.FIRE, girth = 0.36, tip = "Close to your stores is best.",
 	},
 	World.Item.LANTERN: {
-		name = "lantern", about = "Keeps the dark off for a minute. It fills up beside a fire.",
+		name = "lantern", about = "Keeps the dark off for a minute, or less deep in the woods.",
 		cost = {World.Item.WOOD: 3, World.Item.STONE: 2},
 	},
 	World.Item.AXE: {
@@ -66,7 +66,7 @@ const ALL := {
 		cost = {World.Item.STONE: 2}, batch = 8, is_floor = true,
 	},
 	World.Item.LOGS: {
-		name = "log bundle", about = "Lights an old beacon in the woods. It burns for good.",
+		name = "log bundle", about = "Lights an old beacon for good. You can carry one at a time.",
 		cost = {World.Item.WOOD: 12},
 	},
 	World.Item.WALL: {

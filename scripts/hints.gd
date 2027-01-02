@@ -16,16 +16,16 @@ static func next(world: World) -> PackedStringArray:
 		if not world.has_lantern():
 			return ["Too dark in here", "Murks live in these woods, and they will catch you without a light. Make a lantern first."]
 		if world.lost != null:
-			return ["Follow the voice", "Someone is calling. Your lantern burns for about %d seconds, so turn back at half." % world.lantern_lasts()]
+			return ["Follow the voice", "Someone is calling. Your lantern burns for about %d seconds, and less than that deep in the woods." % world.lantern_lasts()]
 		for beacon in world.beacons:
 			if beacon.is_lit and beacon.centre().distance_to(you.pos) < World.BEACON_LIGHT and world.lit_beacons() < world.beacons.size():
-				return ["A light in the woods", "You are safe here, and your lantern fills up beside the beacon. Another one in these woods is still cold."]
+				return ["A light in the woods", "You are safe here, and your lantern fills up. It burns faster the further you are from a light like this, and another one is still cold."]
 			if not beacon.is_lit and beacon.centre().distance_to(you.pos) < 7.0:
 				if you.pack.count(World.Item.LOGS) == 0:
 					return ["An old beacon", "It has been cold for years. With a log bundle it would burn again. You make one at the workbench, from %d wood." % Items.cost[World.Item.LOGS][World.Item.WOOD]]
 				return ["Light the beacon", "Press E at it, or click it. It will burn for good, and murks never step into its light."]
 		if world.lit_beacons() < world.beacons.size() and you.pack.count(World.Item.LOGS) > 0:
-			return ["Find the next beacon", "They all stand along the way east. Your lantern burns for about %d seconds, and fills up again beside every beacon that burns." % world.lantern_lasts()]
+			return ["Find the next beacon", "They stand along the way east. Your lantern burns faster the further you are from the last light, so light the closest one first."]
 	if you.needs[World.Item.FOOD] == 0.0 or you.needs[World.Item.WATER] == 0.0:
 		return ["You are %s" % ("starving" if you.needs[World.Item.FOOD] == 0.0 else "parched"), "You walk much slower like this. Berries grow on bushes, and the pond is south-west of your house. You eat and drink on your own."]
 	if you.pack.count(World.Item.DOOR) > 0:
@@ -89,7 +89,7 @@ static func next(world: World) -> PackedStringArray:
 			return ["Make a log bundle", "It lights an old beacon in the woods. Each one that burns brings someone new."]
 		if world.lit_beacons() == 0:
 			return ["Light an old beacon", "Take the log bundle into the woods. The first beacon stands in the clearing where you found the lost one."]
-		return ["Light the next beacon", "Take the log bundle along the way east. Your lantern fills up beside every one that burns."]
+		return ["Light the next beacon", "Take the log bundle along the way east. Your lantern lasts longer after a good evening, and fills up beside the beacons that burn."]
 	return ["Everyone is home", "The old beacons burn, and you have a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 

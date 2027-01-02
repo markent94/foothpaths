@@ -13,6 +13,7 @@ const Doing := World.Doing
 
 var _failed := 0
 var _passed := 0
+var _lowest_oil := 1.0  # of your lantern, on the last walk
 var _news := PackedStringArray()
 
 
@@ -64,6 +65,7 @@ func _skip_to(world: World, moment: float) -> void:
 
 ## Walks you somewhere with the movement keys. Returns false if you get stuck or do not make it.
 func _walk(world: World, to: Vector2, reach := 0.3, limit := 60.0) -> bool:
+	_lowest_oil = world.oil
 	var way := world.ways.route(world.you.pos, to)
 	var left := limit
 	while left > 0.0 and world.you.doing != Doing.ASLEEP:
@@ -74,6 +76,7 @@ func _walk(world: World, to: Vector2, reach := 0.3, limit := 60.0) -> bool:
 			continue
 		world.heading = world.you.pos.direction_to(way[0])
 		world.step(DT)
+		_lowest_oil = minf(_lowest_oil, world.oil)
 		left -= DT
 	world.heading = Vector2.ZERO
 	return world.you.pos.distance_to(to) <= maxf(reach, World.REACH)
@@ -334,14 +337,43 @@ func _test_beacons() -> void:
 		for map_seed in 12:
 			var world := _new(map_seed)
 			world.you.pack.add(Item.LANTERN)
-			for k in 2:
-				world.beacons[k].is_lit = lit
+			for beacon in world.beacons:
+				beacon.is_lit = lit
 			_walk(world, world.beacons[2].centre() + Vector2.DOWN, 0.5, 120.0)
 			_walk(world, Vector2(20.5, 21.5), 0.5, 120.0)
 			made_it[lit] += int(world.falls == 0 and world.oil > 0.0)
 	print("   to the furthest beacon and back on one lantern: %d of 12 past lit beacons, %d of 12 past cold ones" % [made_it[true], made_it[false]])
 	_check("lit beacons take you to the far end of the woods and back", made_it[true] == 12)
 	_check("without them your lantern goes out on the way", made_it[false] == 0)
+
+	# One beacon takes you to the next, but not past it. To look for it and come back, you want a good evening first.
+	var steps := {"to the second, none lit": [0, 1, 0.0], "to the second, past the first": [1, 1, 0.0], "to the third, past the first only": [1, 2, 0.0], "to the third, past both": [2, 2, 0.0],
+		"to the second and back": [1, 1, 0.0], "to the second and back after an evening": [1, 1, 1.0], "to the second and back after one in a rec room": [1, 1, Evenings.SNUG]}
+	var arrived := {}
+	for what: String in steps:
+		arrived[what] = 0
+		for map_seed in 12:
+			var world := _new(map_seed)
+			world.you.pack.add(Item.LANTERN)
+			world.you.joy = steps[what][2]
+			for k: int in steps[what][0]:
+				world.beacons[k].is_lit = true
+			var burning := [true]
+			var way_there: Array[Vector2] = [world.beacons[steps[what][1]].centre() + Vector2.DOWN]
+			if steps[what][0] > 0:  # you stop to fill up beside the last one that is lit
+				way_there.push_front(world.beacons[steps[what][0] - 1].centre() + Vector2.DOWN)
+			if what.contains("back"):
+				way_there.append(way_there[0])
+			for stop in way_there:
+				_walk(world, stop, 0.5, 120.0)
+				burning[0] = burning[0] and world.falls == 0 and _lowest_oil > 0.0
+				if steps[what][0] > 0 and stop == way_there[0]:
+					_advance(world, World.REFILL_SECONDS)
+			arrived[what] += int(burning[0])
+	print("   with the lantern still burning, of 12 maps: %s" % [arrived])
+	_check("each beacon takes you to the next", arrived["to the second, past the first"] == 12 and arrived["to the third, past both"] == 12)
+	_check("and not past it", arrived["to the second, none lit"] == 0 and arrived["to the third, past the first only"] == 0)
+	_check("a good evening is what gets you there and back", arrived["to the second and back"] < 9 and arrived["to the second and back after an evening"] == 12)
 
 	var world := _new(3)
 	var beacon := world.beacons[0]
@@ -354,6 +386,8 @@ func _test_beacons() -> void:
 	_make(world, Item.LOGS)
 	_check("with one a click lights it", _click(world, beacon.centre()) and beacon.is_lit and world.you.pack.count(Item.LOGS) == 0)
 	_check("once only", not world.usable(beacon))
+	_make(world, Item.LOGS)
+	_check("you carry one log bundle at a time", world.why_not(Item.LOGS) == World.ONLY_ONE[Item.LOGS])
 	world.oil = 0.2
 	_advance(world, 5.0)
 	_check("it lights the clearing", world.is_lit(beacon.centre() + Vector2(7.0, 0.0)))
@@ -368,7 +402,10 @@ func _test_beacons() -> void:
 	_advance(world, World.CYCLE)
 	_check("it burns for good", beacon.is_lit and world.is_lit(beacon.centre() + Vector2(7.0, 0.0)))
 	world.you.pos = world.beacons[1].centre() + Vector2(1.0, 1.0)
+	_make(world, Item.AXE)
+	_make(world, Item.LOGS)
 	_check("beside a cold one they catch you", _advance_until(world, func() -> bool: return world.falls == 1, 40.0))
+	_check("and you lose your log bundle, but not your axe", world.you.pack.count(Item.LOGS) == 0 and world.you.pack.count(Item.AXE) == 1 and _news[-1] == "The dark caught you. You lost your log bundle.")
 
 	world = _with_helper(4)
 	var lines: Array[String] = []

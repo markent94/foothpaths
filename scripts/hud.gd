@@ -152,6 +152,7 @@ func show_state(paused: bool, delta: float) -> void:
 	_bars["Rest"].value = _world.you.rest
 	_bars["Lantern"].value = _world.oil
 	_lantern_row.visible = _world.has_lantern()
+	_bars["Lantern"].self_modulate = Color.WHITE.lerp(Look.WARNING, clampf(_world.lantern_thirst(_world.you.pos) - 1.0, 0.0, 1.0))
 	_store.counts = _world.store
 	_store.queue_redraw()
 	for slot in _slots:
