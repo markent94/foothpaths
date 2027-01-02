@@ -1,44 +1,66 @@
 class_name Building
 extends RefCounted
 ## Setting things down and taking them back, all by pointing with the mouse. What is in your hand goes where you point,
-## or right beside it if it only fits there. Walls go up all around whatever you draw, from one corner to the other.
+## or right beside it if it only fits there. Walls and floors are drawn from one corner to the other: walls go up all around
+## that, and floors all over it.
 
 const ARM := 6.0  # how far from you things can go, and come back from
 const NOWHERE := Vector2i(-1, -1)
+const FULL := "Your pack is full. Put something away first."
 
 var aim := Vector2.ZERO  # where you point
 var is_aiming := false  # whether you have just moved the mouse there, so that you mean what is under it
-var corner := NOWHERE  # where you started to draw walls
+var corner := NOWHERE  # where you started to draw
 
 
 # ---- where things go ----
 
-## Where what is in your hand would go. It is never further away than your arm reaches, and anything but a wall slips
-## into the closest place beside it where it fits. A door looks for a wall. For a bed this is the end with the pillow.
+## Where what is in your hand would go. It is never further away than your arm reaches, and anything that you do not draw
+## slips into the closest place beside it where it fits. A door looks for a wall. For a bed this is the end with the pillow.
 func site(world: World) -> Vector2i:
 	var item := world.placing()
 	var at := world.you.pos + (aim - world.you.pos).limit_length(ARM)
 	var tile := Vector2i(at.floor())
-	if item == World.Item.WALL:
+	if _is_drawn(item):
 		return tile
 	var best := tile
 	var closest := INF
 	for y in range(-1, 2):
 		for x in range(-1, 2):
 			var beside := tile + Vector2i(x, y)
-			var away := at.distance_to(Vector2(beside) + Vector2(0.5, Thing.tiles_of(World.BECOMES[item], beside).size() * 0.5))
+			var away := at.distance_to(Vector2(beside) + Vector2(0.5, tiles_of(item, beside).size() * 0.5))
 			if away < closest and (item != World.Item.DOOR or world.things.has(beside)) and trouble(world, item, beside) == "":
 				closest = away
 				best = beside
 	return best
 
 
-## What keeps something from standing somewhere, or an empty text. A pastime also needs room for its seats, a door can go
+## The tiles that something stands on, or lies on.
+func tiles_of(item: int, tile: Vector2i) -> Array[Vector2i]:
+	return Thing.tiles_of(World.BECOMES.get(item, -1), tile)
+
+
+# Whether you draw it from corner to corner, instead of setting it down with a click.
+func _is_drawn(item: int) -> bool:
+	return item == World.Item.WALL or item in World.FLOORS
+
+
+# Whether a tile has what you would draw there already. Floors need nothing under a wall, as they reach up to its middle.
+func _has(world: World, item: int, tile: Vector2i) -> bool:
+	if item == World.Item.WALL:
+		return world.rooms.is_piece(world.things, tile)
+	return world.floors.get(tile, -1) == item or (world.things.has(tile) and world.things[tile].kind == World.Kind.WALL)
+
+
+## What keeps something from standing somewhere, or an empty text. A floor also goes under what you made. A pastime also needs room for its seats, a door can go
 ## into a wall, and apart from walls nothing can go right before a door.
 func trouble(world: World, item: int, tile: Vector2i) -> String:
+	if item in World.FLOORS:
+		var is_clear: bool = not world.things.has(tile) or World.BECOMES.values().has(world.things[tile].kind)
+		return "" if is_clear and Rect2i(0, 0, World.W, World.H).has_point(tile) else "Something is in the way"
 	if item == World.Item.DOOR and world.things.has(tile) and world.things[tile].kind == World.Kind.WALL:
 		return "" if _leads_somewhere(world, tile) else "Nobody could get through there"
-	var tiles := Thing.tiles_of(World.BECOMES[item], tile)
+	var tiles := tiles_of(item, tile)
 	if not tiles.all(_is_open.bind(world)):
 		return "Something is in the way"
 	if item in Evenings.KINDS and not world.evenings.seat_tiles(tile).all(_is_open.bind(world)):
@@ -73,57 +95,66 @@ func can_set_down(world: World) -> bool:
 	return world.placing() >= 0 and trouble(world, world.placing(), site(world)) == ""
 
 
-## You press the button with something in your hand. Walls wait until you have drawn where they go. Returns false if there
-## is nothing to set down, or it does not fit.
+## You press the button with something in your hand. Walls and floors wait until you have drawn where they go. Returns false
+## if there is nothing to set down, or it does not fit.
 func press(world: World) -> bool:
 	var item := world.placing()
-	if item == World.Item.WALL and (can_set_down(world) or world.rooms.is_piece(world.things, site(world))):
+	if _is_drawn(item) and (can_set_down(world) or _has(world, item, site(world))):
 		corner = site(world)
 		return true
 	if not can_set_down(world):
 		return false
 	var tile := site(world)
 	_put(world, tile)
-	_step_aside(world, Thing.tiles_of(World.BECOMES[item], tile))
+	_step_aside(world, tiles_of(item, tile))
 	world._after_building()
 	return true
 
 
 func is_drawing(world: World) -> bool:
-	return corner != NOWHERE and world.placing() == World.Item.WALL
+	return corner != NOWHERE and _is_drawn(world.placing())
 
 
-## The ground you have drawn so far, with the walls around it.
+## The ground you have drawn so far, from corner to corner.
 func drawn(world: World) -> Rect2i:
 	return Rect2i(corner, Vector2i.ONE).merge(Rect2i(site(world), Vector2i.ONE))
 
 
-## Where walls would go up: each tile that has none yet, with what is wrong there.
+## Where walls or floors would go: each tile that has none yet, with what is wrong there, in the order they are put there.
 func plan(world: World) -> Dictionary:
+	var item := world.placing()
 	var to := site(world)
-	var tiles := {corner: true}  # in the order they go up in
-	var at := corner
-	for turn: Vector2i in [Vector2i(to.x, corner.y), to, Vector2i(corner.x, to.y), corner]:
-		while at != turn:
-			at += (turn - at).sign()
-			tiles[at] = true
+	var tiles := {corner: true}
+	if item == World.Item.WALL:
+		var at := corner
+		for turn: Vector2i in [Vector2i(to.x, corner.y), to, Vector2i(corner.x, to.y), corner]:
+			while at != turn:
+				at += (turn - at).sign()
+				tiles[at] = true
+	else:
+		for y in absi(to.y - corner.y) + 1:
+			for x in absi(to.x - corner.x) + 1:
+				tiles[corner + Vector2i(x, y) * (to - corner).sign()] = true
 	var found := {}
 	for tile: Vector2i in tiles:
-		if not world.rooms.is_piece(world.things, tile):
-			found[tile] = trouble(world, World.Item.WALL, tile)
+		if not _has(world, item, tile):
+			found[tile] = trouble(world, item, tile)
 	return found
 
 
-## You let go of the button: the walls you have drawn go up, as far as they last.
+## You let go of the button: what you have drawn is built, as far as your pack lasts.
 func let_go(world: World) -> void:
 	if is_drawing(world):
+		var item := world.placing()
 		var tiles := plan(world)
 		var built: Array[Vector2i] = []
 		for tile: Vector2i in tiles:
-			if tiles[tile] == "" and world.placing() == World.Item.WALL:
+			if tiles[tile] == "" and world.held() == item:
 				_put(world, tile)
 				built.append(tile)
-		if not built.is_empty():
+		if item in World.FLOORS:
+			world.rebuilt.emit()
+		elif not built.is_empty():
 			_step_aside(world, built)
 			world._after_building()
 	corner = NOWHERE
@@ -137,6 +168,12 @@ func _put(world: World, tile: Vector2i) -> void:
 	pack.slots[world.hand] = Vector2i(item, left) if left > 0 else Pack.EMPTY
 	if left == 0 and pack.count(item) > 0:
 		world.hand = pack.find(item)
+	if item in World.FLOORS:
+		var before: int = world.floors.get(tile, -1)
+		world.floors[tile] = item
+		if before >= 0 and pack.room_for(before) >= 0:
+			pack.add(before)
+		return
 	if world.things.has(tile):  # a door that goes into a wall
 		world._take_away(world.things[tile])
 		if pack.room_for(World.Item.WALL) >= 0:
@@ -171,15 +208,33 @@ func piece(world: World) -> Thing:
 	return thing if thing.closest(world.you.pos).distance_to(world.you.pos) <= ARM else null
 
 
-## Takes what you point at back into your hand, or only if it is a wall. Returns whether that was a wall.
-func take_back(world: World, only_walls := false) -> bool:
+## The floor you point at, as an Item, if you can reach it, or -1.
+func floor_there(world: World) -> int:
+	var tile := Vector2i(aim.floor())
+	if world.you.doing in [World.Doing.ASLEEP, World.Doing.PLAYING] or (Vector2(tile) + World.MIDDLE).distance_to(world.you.pos) > ARM:
+		return -1
+	return world.floors.get(tile, -1)
+
+
+## Takes what you point at back into your hand: what stands there, or the floor if nothing does or you have a floor in your
+## hand. With the button held down it goes on, but only with the same thing. Returns what it goes on with, or -1.
+func take_back(world: World, only := -1) -> int:
 	var thing := piece(world)
-	if thing == null or (only_walls and thing.kind != World.Kind.WALL):
-		return false
+	var ground := floor_there(world)
+	if ground >= 0 and (ground == only or (only < 0 and (thing == null or world.held() in World.FLOORS))):
+		if world.you.pack.room_for(ground) < 0:
+			world.told.emit(FULL)
+			return -1
+		world.floors.erase(Vector2i(aim.floor()))
+		world.hand = world.you.pack.add(ground)
+		world.rebuilt.emit()
+		return ground
+	if thing == null or (only >= 0 and World.BECOMES.find_key(thing.kind) != only):
+		return -1
 	var problem := _what_holds(world, thing)
 	if problem != "":
 		world.told.emit(problem)
-		return false
+		return -1
 	world._take_away(thing)
 	var item: int = World.BECOMES.find_key(thing.kind)
 	if world.you.pack.room_for(item) >= 0:
@@ -187,7 +242,7 @@ func take_back(world: World, only_walls := false) -> bool:
 	if thing.kind == World.Kind.FIRE:
 		world.store[World.Item.WOOD] += thing.stock
 	world._after_building()
-	return thing.kind == World.Kind.WALL
+	return item if _is_drawn(item) else -1
 
 
 # Why something cannot be taken back right now, or an empty text. If you are shut in with a full pack, a wall just comes down.
@@ -198,7 +253,7 @@ func _what_holds(world: World, thing: Thing) -> String:
 		if (p.bed == thing and p.doing == World.Doing.ASLEEP) or (p.spot == thing and p.doing == World.Doing.PLAYING):
 			return "%s is using that." % p.name
 	if world.you.pack.room_for(World.BECOMES.find_key(thing.kind)) < 0 and not (world.shut_in and thing.kind == World.Kind.WALL):
-		return "Your pack is full. Put something away first."
+		return FULL
 	return ""
 
 
@@ -207,31 +262,36 @@ func _what_holds(world: World, thing: Thing) -> String:
 ## What the buttons do where you point, as [button, text]. Without a button, it says what is wrong.
 func prompts(world: World) -> Array[PackedStringArray]:
 	if is_drawing(world):
-		return [_about_walls(world)]
+		return [_about_drawing(world)]
 	var found: Array[PackedStringArray] = []
 	var item := world.placing()
-	if can_set_down(world):
-		if item == World.Item.WALL:
-			found.append(["Drag", "Draw a room"])
+	if _is_drawn(item) and _has(world, item, site(world)):
+		found.append(["Drag", "Go on from here"])
+	elif can_set_down(world):
+		if _is_drawn(item):
+			found.append(["Drag", "Draw a room" if item == World.Item.WALL else "Draw a floor"])
 		else:
 			found.append(["Click", "Put the door in" if item == World.Item.DOOR else "Set it down"])
 		return found
-	if item == World.Item.WALL and world.rooms.is_piece(world.things, site(world)):
-		found.append(["Drag", "Go on from here"])
 	elif item >= 0 and not world.reaches(world.under_mouse()):
 		found.append(["", trouble(world, item, site(world))])
-	if is_aiming and piece(world) != null:
-		found.append(["Right-click", "Take the %s back" % World.ITEM_NAMES[World.BECOMES.find_key(piece(world).kind)]])
+	var back: int = floor_there(world) if item in World.FLOORS else World.BECOMES.find_key(piece(world).kind) if piece(world) != null else -1
+	if is_aiming and back >= 0:
+		found.append(["Right-click", "Take the %s back" % World.ITEM_NAMES[back]])
 	return found
 
 
-func _about_walls(world: World) -> PackedStringArray:
+func _about_drawing(world: World) -> PackedStringArray:
+	var is_floor := world.placing() in World.FLOORS
 	var tiles := plan(world)
 	var many := tiles.values().count("")
-	var have := world.you.pack.count(World.Item.WALL)
+	var have := world.you.pack.count(world.placing())
 	if many == 0:
-		return ["", "Something is in the way" if not tiles.is_empty() else "There is a wall already"]
-	var text := "Put up %d wall%s" % [many, "" if many == 1 else "s"] if have >= many else "Put up %d of %d walls" % [have, many]
+		return ["", "Something is in the way" if not tiles.is_empty() else "There is a %s already" % ("floor" if is_floor else "wall")]
+	var number := str(many) if have >= many else "%d of %d" % [have, many]
+	var text := "%s %s %s%s" % ["Lay" if is_floor else "Put up", number, "tile" if is_floor else "wall", "" if many == 1 else "s"]
+	if is_floor:
+		return ["Let go", "%s, %d by %d" % [text, drawn(world).size.x, drawn(world).size.y]]
 	var inside := drawn(world).size - Vector2i(2, 2)
 	if inside.x > 0 and inside.y > 0:
 		text += ", %d by %d inside" % [inside.x, inside.y]

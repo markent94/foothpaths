@@ -18,7 +18,7 @@ var _backlog := 0.0  # time still owed while you sleep
 var _mouse := Vector2.ZERO  # on the screen
 var _aim_left := 0.0
 var _clicking := false  # the left button went down on something you use, and is still down
-var _clearing := false  # the right button took a wall back, and is still down
+var _clearing := -1  # what the right button goes on taking back while it is down, as an Item, or -1
 
 
 func _ready() -> void:
@@ -57,11 +57,12 @@ func _point(delta: float) -> void:
 	building.aim = _valley.get_canvas_transform().affine_inverse() * _mouse / Sketch.T
 	building.is_aiming = _aim_left > 0.0
 	_clicking = _clicking and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	_clearing = _clearing and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		building.let_go(_world)
-	if _clearing and _is_running():
-		building.take_back(_world, true)
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_clearing = -1
+	elif _clearing >= 0 and _is_running():
+		building.take_back(_world, _clearing)
 
 
 func _run(delta: float) -> void:

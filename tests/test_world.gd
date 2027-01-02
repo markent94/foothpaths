@@ -16,7 +16,7 @@ var _news := PackedStringArray()
 func _initialize() -> void:
 	var parts := {
 		"layout": _test_layout, "chores": _test_chores, "pack": _test_pack, "bench": _test_bench, "mouse": _test_mouse, "walking": _test_walking, "sleep": _test_sleep,
-		"stranger": _test_stranger, "helpers": _test_helpers, "rooms": _test_rooms, "beds": _test_beds, "stuck": _test_stuck, "anyhow": _test_anyhow,
+		"stranger": _test_stranger, "helpers": _test_helpers, "rooms": _test_rooms, "beds": _test_beds, "stuck": _test_stuck, "floors": _test_floors, "anyhow": _test_anyhow,
 		"dark": _test_dark, "rescue": _test_rescue, "folk": _test_folk, "tired": _test_tired, "evening": _test_evening, "rec": _test_rec_room,
 		"month1": _test_month.bind(30), "month2": _test_month.bind(31), "month3": _test_month.bind(32),
 	}
@@ -484,9 +484,9 @@ func _test_mouse() -> void:
 	_hold(world, Item.WALL)
 	_right_click(world, Vector2(plot) + World.MIDDLE)
 	world.building.aim = Vector2(plot) + Vector2(1.5, 0.5)
-	_check("with the button held you take more walls down", world.building.take_back(world, true) and world.rooms.pieces.size() == before + 14)
+	_check("with the button held you take more walls down", world.building.take_back(world, Item.WALL) == Item.WALL and world.rooms.pieces.size() == before + 14)
 	world.building.aim = Vector2(plot) + Vector2(2.5, 4.5)
-	_check("but not the door", not world.building.take_back(world, true) and world.things.has(plot + Vector2i(2, 4)))
+	_check("but not the door", world.building.take_back(world, Item.WALL) == -1 and world.things.has(plot + Vector2i(2, 4)))
 
 	# Not enough walls, and people in the way.
 	world = _with_helper(4)
@@ -914,6 +914,116 @@ func _test_stuck() -> void:
 	_check("with your house broken open the dark gets you", _advance_until(world, func() -> bool: return world.falls == 1, 40.0) and world.lights.is_empty())
 
 
+func _test_floors() -> void:
+	var world := _new(4)
+	var plot := _plot(world, Vector2i(5, 5))
+	var middle := Vector2(plot) + Vector2(2.5, 2.5)
+	world.you.pos = middle
+	_make(world, Item.PAVING)
+	_make(world, Item.PAVING)
+	_check("you get 8 tiles of floor at once", world.held() == Item.PAVING and world.you.pack.count(Item.PAVING) == 16)
+	world.building.aim = Vector2(plot) + World.MIDDLE
+	_check("you draw it like walls", world.building.prompts(world) == [PackedStringArray(["Drag", "Draw a floor"])])
+	world.click()
+	world.building.aim = Vector2(plot) + Vector2(3.5, 2.5)
+	_check("but all over", world.building.prompts(world)[0][1] == "Lay 12 tiles, 4 by 3")
+	world.building.let_go(world)
+	_check("and it is laid when you let go", world.floors.size() == 12 and world.floors[plot + Vector2i(1, 1)] == Item.PAVING and world.you.pack.count(Item.PAVING) == 4)
+	_check("people can stand and walk on it", not world.ways.is_solid(plot + Vector2i(1, 1)) and world.you.pos == middle)
+	_draw(world, plot, plot + Vector2i(4, 2))
+	_check("drawing over it again only fills in what is missing", world.floors.size() == 15 and world.you.pack.count(Item.PAVING) == 1)
+	_make(world, Item.PLANKS)
+	_hold(world, Item.PLANKS)
+	_draw(world, plot, plot + Vector2i(1, 0))
+	var before: int
+	_check("another floor takes its place, and you get the old one back", world.floors.size() == 15 and world.floors[plot] == Item.PLANKS and world.you.pack.count(Item.PAVING) == 3 and world.you.pack.count(Item.PLANKS) == 6)
+	_draw(world, plot, plot + Vector2i(4, 4))
+	_check("what you have too little for is left out", world.floors.values().count(Item.PLANKS) == 8 and world.you.pack.count(Item.PLANKS) == 0)
+
+	# Together with everything else that you build.
+	_make(world, Item.DRUM)
+	_click(world, middle)
+	_check("things stand on it", world.evenings.spots.size() == 1 and world.floors.has(world.evenings.spots[0].tile))
+	var drum := world.evenings.spots[0]
+	world.hand = 7
+	_right_click(world, drum.centre())
+	_check("a right-click takes what stands there first", world.evenings.spots.is_empty() and world.floors.has(drum.tile))
+	_click(world, middle)
+	drum = world.evenings.spots[0]
+	_hold(world, Item.PAVING)
+	var under: int = world.floors[drum.tile]
+	_right_click(world, drum.centre())
+	_check("with a floor in your hand it takes the floor from under it", world.evenings.spots == [drum] and not world.floors.has(drum.tile) and world.held() == under)
+	_hold(world, under)
+	_draw(world, drum.tile, drum.tile)
+	_check("and you can lay it there again", world.floors.get(drum.tile, -1) == under)
+	world.building.aim = Vector2(plot) + World.MIDDLE
+	_check("with the button held you take up more of the same", world.building.take_back(world) == Item.PLANKS and world.building.floor_there(world) == -1)
+	world.building.aim = Vector2(plot) + Vector2(1.5, 0.5)
+	var goes_on := world.building.take_back(world, Item.PLANKS) == Item.PLANKS
+	world.building.aim = Vector2(plot) + Vector2(2.5, 2.5)
+	var other: int = world.floors.get(plot + Vector2i(2, 2), -1)
+	_check("but nothing else", goes_on and (other == Item.PLANKS or world.building.take_back(world, Item.PLANKS) == -1) and world.evenings.spots == [drum])
+	var tree := _nearest(world, Kind.TREE)
+	_check("no floor goes under trees or the pond", world.building.trouble(world, Item.PAVING, tree.tile) != "" and world.building.trouble(world, Item.PLANKS, _nearest(world, Kind.POND).tile) != "")
+	_check("nor outside the valley", world.building.trouble(world, Item.PAVING, Vector2i(-1, 5)) != "")
+	_check("but it goes under doors and beds", [world.you.bed.tile, Planting.DOOR].all(func(t: Vector2i) -> bool: return world.building.trouble(world, Item.PLANKS, t) == ""))
+	_make(world, Item.PLANKS)
+	_hold(world, Item.PLANKS)
+	world.you.pos = Vector2(13.5, 20.0)
+	before = world.floors.size()
+	_draw(world, Planting.HOME.position, Planting.HOME.end - Vector2i.ONE)
+	_check("drawn across your house it covers the inside and the doorway, and nothing under the walls", world.floors.size() == before + 7 and world.floors.has(Planting.DOOR) and world.floors.has(world.you.bed.tile) and not world.floors.has(Planting.HOME.position))
+	world.you.pos = middle
+	world.you.pack.slots.fill(Vector2i(Item.PICK, 1))
+	var laid := world.floors.size()
+	_right_click(world, Vector2(plot) + Vector2(3.5, 1.5))
+	_check("with a full pack it stays where it is, and you hear why", world.floors.size() == laid and _news[-1] == Building.FULL)
+
+	# How fast people walk on it.
+	var took := {}
+	for paved: bool in [false, true]:
+		world = _new(1)
+		for x in range(14, 30):
+			if paved:
+				world.floors[Vector2i(x, 21)] = Item.PAVING
+			for y in World.H * Ways.SUB:  # no trail here yet
+				for half in Ways.SUB:
+					world.ways.trails[y * World.W * Ways.SUB + x * Ways.SUB + half] = 0.0
+		world.you.pos = Vector2(15.5, 21.5)
+		world.heading = Vector2.RIGHT
+		_advance(world, 1.0)
+		took[paved] = world.you.pos.x - 15.5
+	print("   in a second you walk %.1f tiles on grass and %.1f on a path" % [took[false], took[true]])
+	_check("you walk half again as fast on it", absf(took[true] / took[false] - World.FLOOR_PACE) < 0.05)
+	var brought := {}
+	for paved: bool in [false, true]:
+		world = _with_helper(4)
+		var p := world.helpers[0]
+		p.sleeps_out = true
+		p.chore = Item.WATER
+		if paved:  # a path right where they walk
+			for k in 2400:
+				world.step(DT)
+				if p.pack.gathered() > 0 or p.doing == Doing.WALKING:
+					world.floors[Vector2i(p.pos.floor())] = Item.PAVING
+		var day := _watch_a_day(world)
+		brought[paved] = day[2]
+		print("   %s: %d water in a day, %d tiles laid" % ["with a path" if paved else "without", day[2], world.floors.size()])
+	_check("a path where they walk gets more done", brought[true] > brought[false])
+
+	# Someone who follows you keeps up.
+	world = _new(3)
+	world.you.pack.add(Item.LANTERN)
+	_walk(world, world.hideout, 1.0)
+	world.use()
+	for x in World.W:
+		for y in World.H:
+			world.floors[Vector2i(x, y)] = Item.PAVING
+	_walk(world, Vector2(50.5, 20.5), 0.5, 4.0)
+	_check("whoever follows you keeps up on a path", world.following and world.lost.pos.distance_to(world.you.pos) < 1.5)
+
+
 ## Builds, takes down and walks around at random, and checks that the valley still makes sense after every step.
 func _test_anyhow() -> void:
 	var sound := true
@@ -926,7 +1036,7 @@ func _test_anyhow() -> void:
 		world.helpers[0].chore = Item.WOOD
 		world.you.pos = Vector2(18.5, 22.5)
 		for k in 300:
-			world.you.pack.slots[0] = Vector2i([Item.WALL, Item.WALL, Item.WALL, Item.DOOR, Item.BED, Item.DRUM, Item.FIRE][rng.randi_range(0, 6)] if world.fires.size() < 4 else Item.WALL, 1)
+			world.you.pack.slots[0] = Vector2i([Item.WALL, Item.WALL, Item.WALL, Item.DOOR, Item.BED, Item.DRUM, Item.PLANKS, Item.PAVING, Item.FIRE][rng.randi_range(0, 8)] if world.fires.size() < 4 else Item.WALL, 1)
 			world.you.pack.slots[1] = Vector2i(Item.WALL, 8)
 			for slot in range(2, World.SLOTS):
 				world.you.pack.slots[slot] = Pack.EMPTY
@@ -947,6 +1057,8 @@ func _test_anyhow() -> void:
 			for tile: Vector2i in world.things:
 				var thing: Thing = world.things[tile]
 				sound = sound and tile in thing.tiles() and world.ways.is_solid(tile) == (thing.kind != Kind.DOOR)
+			for tile: Vector2i in world.floors:
+				sound = sound and (not world.things.has(tile) or World.BECOMES.values().has(world.things[tile].kind))
 			sound = sound and world.fires.all(func(fire: Thing) -> bool: return world.things[fire.tile] == fire) and world.building.corner == Building.NOWHERE
 			for p in world.helpers:
 				sound = sound and (p.bed == null or (world.rooms.problem(world, p.bed) == "" and p.bed != world.you.bed))

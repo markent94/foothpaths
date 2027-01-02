@@ -20,6 +20,8 @@ const ABOUT: Array[String] = [
 	"A game after work. It seats three.",
 	"A little music after work. It seats three.",
 	"Something pretty to look after in the evening. It seats three.",
+	"Draw it indoors or out. It is quick to walk on, too.",
+	"Draw it where people walk. Everyone is much faster on it.",
 ]
 
 ## The hint for right now, as [title, text].
@@ -44,7 +46,9 @@ static func next(world: World) -> PackedStringArray:
 	if world.shut_in:
 		return ["You have walled yourself in", "Right-click a wall to take it back. Or click it with a door in your hand, and you have a way out."]
 	if world.held() == World.Item.WALL:
-		return ["Build a room", "Point where a corner should be, hold the left button and draw to the opposite corner. Let go, and the walls go up. Right-click takes one back."]
+		return ["Build a room", "Hold the left button and draw from one corner to the opposite one. Let go, and the walls go up. Right-click takes one back."]
+	if world.held() in World.FLOORS:
+		return ["Lay a floor", "Hold the left button and draw, indoors or out. Everyone walks half again as fast on it. Right-click takes it back."]
 	for bundle: Array in [
 		[World.Item.FIRE, "Set down your campfire", "Close to your stores is best."], [World.Item.BED, "Set down the bed", "It has to be in a closed room with a door."],
 		[World.Item.GAMES, "Set down the game table", "Close to the fire is nice, and two in one room is even better."], [World.Item.DRUM, "Set down the drum", "Close to the fire is nice, and two in one room is even better."],
@@ -94,7 +98,9 @@ static func next(world: World) -> PackedStringArray:
 		if not p.settled:
 			return _cheer(world, p)
 	if world.rooms.rec_rooms().is_empty():
-		return ["Build a rec room", "Two pastimes in one room make evenings much better. Draw one of 3 by 4 inside for it: that takes 3 batches of walls, and a door."]
+		return ["Build a rec room", "Two pastimes in one room make evenings much better. Draw one that is 3 by 4 inside: that takes 3 batches of walls, and a door."]
+	if world.floors.is_empty():
+		return ["Lay a path", "The trails in the grass show where people walk most. Lay a stone path there, and everyone is half again as fast on it."]
 	return ["Everyone is home", "You have a fire, a good place to sleep for everybody, and good evenings together. This is as far as the valley goes for now."]
 
 

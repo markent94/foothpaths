@@ -43,7 +43,7 @@ func _init(world: World) -> void:
 	_camera.position_smoothing_enabled = true
 	_camera.position_smoothing_speed = 6.0
 	_camera.position = world.you.pos * Sketch.T
-	for layer: Node in [Ground.new(world), Trails.new(world), Floors.new(world), _standing, _night, overlay, _camera]:
+	for layer: Node in [Ground.new(world), Trails.new(world), Floors.new(world), Beds.new(world), _standing, _night, overlay, _camera]:
 		add_child(layer)
 	for tile: Vector2i in world.things:
 		_stand(world.things[tile])

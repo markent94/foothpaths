@@ -22,7 +22,7 @@ extends RefCounted
 
 signal added(thing: Thing)  # something new stands in the valley
 signal removed(thing: Thing)
-signal rebuilt  # walls or doors have changed
+signal rebuilt  # walls, doors or floors have changed
 signal struck(thing: Thing)  # a blow landed, or a piece came off
 signal regrown(thing: Thing)
 signal gained(at: Vector2, item: int)
@@ -30,7 +30,7 @@ signal said(who: Person, line: String)
 signal told(text: String)  # news worth a line across the screen
 signal bench_used  # you want to make something
 
-enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS }
+enum Item { FOOD, WATER, WOOD, STONE, AXE, BASKET, BUCKET, PICK, LANTERN, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS, PLANKS, PAVING }
 enum Kind { TREE, BUSH, ROCK, POND, THICKET, STORES, BENCH, FIRE, WALL, DOOR, BED, GAMES, DRUM, FLOWERS }
 enum Phase { DAY, DUSK, NIGHT }
 enum Doing { STANDING, WALKING, WORKING, SITTING, PLAYING, ASLEEP }
@@ -68,9 +68,9 @@ const SLEEP_SECONDS := 60.0
 const BEDROLL_REST := 0.6  # the most that a night on the ground gives; a bed gives all of it
 const HELPERS_LOW := 0.25  # helpers with this little left of something are weak, and you can see it
 
-const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "wall", "door", "bed", "game table", "drum", "flower bed"]
+const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "wall", "door", "bed", "game table", "drum", "flower bed", "wood floor", "stone path"]
 const MATERIALS: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE]  # what you gather; the rest is made
-const STACKED: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE, Item.WALL]  # what shares a slot with more of its kind
+const STACKED: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE, Item.WALL, Item.PLANKS, Item.PAVING]  # what shares a slot with more of its kind
 const TOOL_OF := {Item.FOOD: Item.BASKET, Item.WATER: Item.BUCKET, Item.WOOD: Item.AXE, Item.STONE: Item.PICK}
 const SOURCE := {Kind.TREE: Item.WOOD, Kind.BUSH: Item.FOOD, Kind.ROCK: Item.STONE, Kind.POND: Item.WATER}
 const YIELD := {Kind.TREE: 3, Kind.BUSH: 4, Kind.ROCK: 4}  # a pond never runs dry
@@ -81,25 +81,30 @@ const HELPER_SLOWER := 6.0  # how much longer a helper takes
 const KNACK_SLOWER := 3.0  # and how much longer at what they are good at
 const FEED_SECONDS := 0.35  # to put one wood on a fire
 
-const COSTS := {
+const COSTS := {  # what you work with, and then what makes a home, in the order of the workbench
 	Item.FIRE: {Item.WOOD: 5},
 	Item.LANTERN: {Item.WOOD: 3, Item.STONE: 2},
 	Item.AXE: {Item.WOOD: 3, Item.STONE: 2},
 	Item.BASKET: {Item.WOOD: 4},
 	Item.BUCKET: {Item.WOOD: 4},
 	Item.PICK: {Item.WOOD: 3, Item.STONE: 3},
+	Item.PAVING: {Item.STONE: 2},
 	Item.WALL: {Item.WOOD: 4, Item.STONE: 2},
 	Item.DOOR: {Item.WOOD: 2},
+	Item.PLANKS: {Item.WOOD: 2},
 	Item.BED: {Item.WOOD: 4},
 	Item.GAMES: {Item.WOOD: 4, Item.STONE: 1},
 	Item.DRUM: {Item.WOOD: 4},
 	Item.FLOWERS: {Item.WOOD: 2, Item.WATER: 3},
 }
-const MAKES := {Item.WALL: 8}  # how many you get at once; one of everything else
+const MAKES := {Item.WALL: 8, Item.PLANKS: 8, Item.PAVING: 8}  # how many you get at once; one of everything else
 const BECOMES := {  # what you can set down, and what it is once it stands there
 	Item.FIRE: Kind.FIRE, Item.WALL: Kind.WALL, Item.DOOR: Kind.DOOR, Item.BED: Kind.BED,
 	Item.GAMES: Kind.GAMES, Item.DRUM: Kind.DRUM, Item.FLOWERS: Kind.FLOWERS,
 }
+
+const FLOORS: Array[int] = [Item.PLANKS, Item.PAVING]  # what you lay on the ground, under everything else
+const FLOOR_PACE := 1.5  # how much faster people walk on that than on grass
 
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 28.0  # how long one wood burns
@@ -131,6 +136,7 @@ const CALLS: Array[String] = ["Hello? Is somebody there?", "Over here!", "Please
 
 var time := 0.0
 var things := {}  # Vector2i -> Thing
+var floors := {}  # Vector2i -> the Item it is laid with
 var ways := Ways.new(things)
 var fires: Array[Thing] = []
 var stores: Thing
@@ -502,7 +508,7 @@ func craft(item: int) -> void:
 
 ## What is in your hand to set down, as an Item, or -1.
 func placing() -> int:
-	return held() if BECOMES.has(held()) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
+	return held() if (BECOMES.has(held()) or held() in FLOORS) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
 
 
 func _take_away(thing: Thing) -> void:
@@ -704,7 +710,7 @@ func _step_needs(p: Person, dt: float) -> void:
 
 
 func _pace(p: Person) -> float:
-	return _vigour(p) * ways.pace(p.pos)
+	return _vigour(p) * (FLOOR_PACE if floors.has(Vector2i(p.pos.floor())) else ways.pace(p.pos))
 
 
 # You keep going until something has run out. Helpers slow down once they are low on it, and a good evening makes
@@ -940,7 +946,7 @@ func _step_lost(dt: float) -> void:
 	if lost.pos.distance_to(you.pos) > 0.9:
 		lost.doing = Doing.WALKING
 		lost.face = lost.pos.direction_to(_crumbs[0])
-		lost.pos = lost.pos.move_toward(_crumbs[0], YOUR_SPEED * 1.5 * dt)
+		lost.pos = lost.pos.move_toward(_crumbs[0], YOUR_SPEED * 1.5 * _pace(you) * dt)
 		if lost.pos.distance_to(_crumbs[0]) < 0.05 and _crumbs.size() > 1:
 			_crumbs.remove_at(0)
 	if you.pos.distance_to(stores.centre()) < HOMELY:

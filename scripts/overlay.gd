@@ -135,7 +135,7 @@ func _draw_site() -> void:
 		return
 	var item := _world.placing()
 	var tile := building.site(_world)
-	var tiles := Thing.tiles_of(World.BECOMES[item], tile)
+	var tiles := building.tiles_of(item, tile)
 	if item in Evenings.KINDS:
 		tiles.append_array(_world.evenings.seat_tiles(tile))
 	for t in tiles:
@@ -146,23 +146,30 @@ func _draw_site() -> void:
 		Icons.item(self, item, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
 	elif item == World.Item.WALL:
 		_draw_wall_to_be(tile, {}, 0.6)
+	elif item in World.FLOORS:
+		Floors.lay(self, item, Rect2(tile, Vector2.ONE), 0.6)
 	else:
 		Icons.item(self, item, Vector2(tile) * T, T)
 
 
-# The room you are drawing: its floor, and the walls around it. Those you have no wall for are faint.
+# What you are drawing: a floor, or the walls around a room. What you have too little for is faint.
 func _draw_plan() -> void:
+	var item := _world.placing()
 	var inside := _world.building.drawn(_world).grow(-1)
-	if inside.size.x > 0 and inside.size.y > 0:
+	if item == World.Item.WALL and inside.size.x > 0 and inside.size.y > 0:
 		box(inside.position.x - 0.5, inside.position.y - 0.5, inside.size.x + 1.0, inside.size.y + 1.0, Color(Look.FLOOR, 0.5))
-	var left := _world.you.pack.count(World.Item.WALL)
+	var left := _world.you.pack.count(item)
 	var plan := _world.building.plan(_world)
 	for tile: Vector2i in plan:
-		if plan[tile] == "":
-			_draw_wall_to_be(tile, plan, 0.8 if left > 0 else 0.25)
-			left -= 1
-		else:
+		var solid := 0.8 if left > 0 else 0.25
+		if plan[tile] != "":
 			_mark(tile, false)
+			continue
+		if item == World.Item.WALL:
+			_draw_wall_to_be(tile, plan, solid)
+		else:
+			Floors.lay(self, item, Rect2(tile, Vector2.ONE), solid)
+		left -= 1
 
 
 func _mark(tile: Vector2i, possible: bool) -> void:
@@ -196,7 +203,7 @@ func _draw_mouse_label() -> Rect2:
 	var item := _world.placing()
 	var around := Rect2(building.aim.floor(), Vector2.ONE)
 	if item >= 0:
-		around = Rect2(building.site(_world), Vector2(1.0, Thing.tiles_of(World.BECOMES[item], Vector2i.ZERO).size()))
+		around = Rect2(building.site(_world), Vector2(1.0, building.tiles_of(item, Vector2i.ZERO).size()))
 	elif not does.is_empty():
 		around = Rect2(building.piece(_world).tile, Vector2(1.0, building.piece(_world).tiles().size()))
 		box(around.position.x, around.position.y, around.size.x, around.size.y, Color.TRANSPARENT, Look.CREAM, 0.05)
