@@ -63,7 +63,7 @@ func survey(things: Dictionary) -> void:
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				var tile := piece.tile + Vector2i(x, y)
-				if not seen.has(tile) and not _is_piece(things, tile):
+				if not seen.has(tile) and not is_piece(things, tile):
 					_fill(things, tile, seen)
 	for piece in pieces:
 		_join(things, piece)
@@ -71,7 +71,8 @@ func survey(things: Dictionary) -> void:
 		_hang_lamp(things, room)
 
 
-func _is_piece(things: Dictionary, tile: Vector2i) -> bool:
+## Whether a wall or a door stands on a tile.
+func is_piece(things: Dictionary, tile: Vector2i) -> bool:
 	var thing: Thing = things.get(tile)
 	return thing != null and thing.kind in [World.Kind.WALL, World.Kind.DOOR]
 
@@ -93,7 +94,7 @@ func _fill(things: Dictionary, from: Vector2i, seen: Dictionary) -> void:
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				var beside := tile + Vector2i(x, y)
-				if not _is_piece(things, beside):
+				if not is_piece(things, beside):
 					if not room.tiles.has(beside):
 						room.tiles[beside] = true
 						next.append(beside)
@@ -116,7 +117,7 @@ func _join(things: Dictionary, piece: Thing) -> void:
 	var post := Rect2(piece.centre(), Vector2.ZERO).grow(KEEPS_OFF)
 	piece.blocks.assign([post])
 	for k in SIDES.size():
-		if _is_piece(things, piece.tile + SIDES[k]):
+		if is_piece(things, piece.tile + SIDES[k]):
 			piece.joins |= 1 << k
 			var arm := Rect2(post.position + Vector2(SIDES[k]) * 0.5, post.size)
 			piece.blocks.append(post.merge(arm).intersection(Rect2(piece.tile, Vector2.ONE)))
@@ -168,7 +169,7 @@ func side_of(world: World, bed: Thing) -> Vector2:
 ## Whether there is a room with space for one more bed.
 func has_space(world: World) -> bool:
 	for tile: Vector2i in _of:
-		if _of[tile].has_door and _of.get(tile + Vector2i.DOWN) == _of[tile] and world.is_free(World.Item.BED, tile):
+		if _of[tile].has_door and _of.get(tile + Vector2i.DOWN) == _of[tile] and world.building.trouble(world, World.Item.BED, tile) == "":
 			return true
 	return false
 

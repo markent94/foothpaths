@@ -26,6 +26,7 @@ class Slot:
 		var click := event as InputEventMouseButton
 		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
 			_world.hand = _index
+			accept_event()
 
 	func _draw() -> void:
 		var held := _world.hand == _index

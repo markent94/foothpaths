@@ -9,13 +9,14 @@ extends RefCounted
 ## by day.
 ##
 ## Everything you carry sits in the slots of your pack, and one of those slots is in your hand. That is
-## what you give away or set down.
+## what you give away or set down. The use key uses what is closest; the mouse uses what you point at, and it
+## builds.
 ##
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
 ## burns. Without light they catch you, and you come round at home without what you gathered.
 ##
-## Murks, Evenings (what people do after work), Rooms (walls, and who sleeps where), Folk (who turns up), Ways (getting
-## around) and Planting (laying out the map) hold the rest of the rules.
+## Murks, Evenings (what people do after work), Building (setting things down), Rooms (what walls close off, and who sleeps
+## where), Folk (who turns up), Ways (getting around) and Planting (laying out the map) hold the rest of the rules.
 ##
 ## Distances are in tiles and times in seconds.
 
@@ -52,6 +53,7 @@ const WEAK_PACE := 0.6  # how fast you walk, and helpers walk and work, while we
 const REACH := 1.35  # how far you can use things from
 const NEXT_TO := 1.6  # how far apart the middles of two tiles side by side are at most, and a little more
 const PEOPLE_FIRST := 0.4  # how much closer people count as being, so that you can talk beside a fire
+const STANDS := {Kind.TREE: 2, Kind.POND: 0, Kind.BED: 0}  # how many tiles up something can be pointed at; 1 if not listed
 const SLOTS := 8  # in your pack
 const STACK := 8  # how many of the same piece fit in a slot
 const THEIR_ROOM := 4  # how many pieces a helper carries
@@ -138,6 +140,7 @@ var lights: Array[Vector3] = []  # x, y, radius
 var murks: Murks
 var evenings := Evenings.new()
 var rooms := Rooms.new()
+var building := Building.new()
 
 var you: Person
 var helpers: Array[Person] = []
@@ -145,7 +148,7 @@ var lost: Person  # whoever is still out in the woods, or null
 var following := false  # the lost one is on your heels
 var hideout: Vector2  # where the lost one waits
 var heading := Vector2.ZERO  # which way you are trying to walk
-var using := false  # the use key is held down
+var using := false  # the use key is held down, or the mouse button on something you use
 var hand := 0  # which slot of your pack is in your hand
 var oil := 1.0  # how full the lantern is
 var falls := 0  # how often the dark has caught you
@@ -154,8 +157,6 @@ var shut_in := false  # there is no way from you to the stores
 var _growing: Array[Thing] = []
 var _sources: Array[Thing] = []
 var _busy_with: Thing  # what you are working on while the use key is down
-var _wall_side := Vector2i.ZERO  # on which side of you a wall is going up as you walk, if any
-var _wall_along := Vector2i.ZERO  # and which way you are walking beside it
 var _welcomed := false
 var _call_in := 2.0
 var _crumbs := PackedVector2Array()  # your steps, for whoever follows you
@@ -313,15 +314,14 @@ func _step_lantern(dt: float) -> void:
 
 # ---- you ----
 
-## What you could use from where you stand: a Thing, a Person, or null.
+## What you could use from where you stand: a Thing, a Person, or null. What you point at comes before what is closest.
 func target() -> Variant:
 	if you.doing == Doing.ASLEEP:
 		return null
 	if using and _busy_with != null and _usable(_busy_with) and _busy_with.centre().distance_to(you.pos) < REACH:
 		return _busy_with
-	var ahead: Thing = things.get(site(Item.WALL))
-	if ahead != null and ahead.kind in [Kind.WALL, Kind.DOOR] and (shut_in or held() in [Item.WALL, Item.DOOR]):
-		return ahead
+	if reaches(under_mouse()):
+		return under_mouse()
 	var best: Variant = null
 	var closest := INF
 	var here := Vector2i(you.pos.floor())
@@ -331,16 +331,40 @@ func target() -> Variant:
 			if thing != null and _usable(thing) and _nearness(thing.closest(you.pos)) < closest:
 				closest = _nearness(thing.closest(you.pos))
 				best = thing
-	var people := helpers.duplicate()
-	if lost != null and not following:
-		people.append(lost)
-	for p: Person in people:
+	for p in _company():
 		# A free seat beside someone comes before talking to them, until you sit down yourself.
 		var sit_first := p.doing == Doing.PLAYING and you.spot != p.spot and chore_to_give(p) < 0 and evenings.free_chair(self, p.spot, you) >= 0
-		if p.doing != Doing.ASLEEP and not sit_first and _nearness(p.pos) - PEOPLE_FIRST < closest:
+		if not sit_first and _nearness(p.pos) - PEOPLE_FIRST < closest:
 			closest = _nearness(p.pos) - PEOPLE_FIRST
 			best = p
 	return best
+
+
+# Everyone you could talk to.
+func _company() -> Array[Person]:
+	var people := helpers.filter(func(p: Person) -> bool: return p.doing != Doing.ASLEEP)
+	if lost != null and not following:
+		people.append(lost)
+	return people
+
+
+## What you point at with the mouse that you could use, near or far: a Thing, a Person, or null.
+func under_mouse() -> Variant:
+	if not building.is_aiming:
+		return null
+	for p in _company():
+		if absf(p.pos.x - building.aim.x) < 0.4 and building.aim.y > p.pos.y - 1.2 and building.aim.y < p.pos.y + 0.2:
+			return p
+	for up in 3:
+		var thing: Thing = things.get(Vector2i(building.aim.floor()) + Vector2i(0, up))
+		if thing != null and _usable(thing) and up <= STANDS.get(thing.kind, 1):
+			return thing
+	return null
+
+
+## Whether you are close enough to something to use it.
+func reaches(what: Variant) -> bool:
+	return what != null and you.pos.distance_to(what.pos if what is Person else what.closest(you.pos)) < REACH
 
 
 ## What using the target does, as [text, possible]. The text is empty if there is no target.
@@ -363,23 +387,20 @@ func prompt(what: Variant) -> Array:
 			if what.stock >= FIRE_HOLDS:
 				return ["Enough wood for the night", false]
 			return ["Add wood, %s" % level, true] if have(Item.WOOD) > 0 else ["Needs wood, %s" % level, false]
-		if what.kind in Evenings.DOES and phase() != Phase.DAY:
+		if what.kind in Evenings.DOES and phase() == Phase.DAY:
+			return ["Wait until evening", false]
+		if what.kind in Evenings.DOES:
 			return [Evenings.DOES[what.kind], true] if evenings.free_chair(self, what, you) >= 0 else ["Every seat is taken", false]
-		if what.kind == Kind.BED and may_sleep():
-			var sleeper := rooms.sleeper(self, what)
-			return ["Sleep until morning", true] if sleeper in [you, null] else ["%s sleeps here" % sleeper.name, false]
-		if what == you.bed and not held() in [Item.WALL, Item.DOOR]:
-			return ["You are not tired yet", false]
-		var item: int = SOURCE[what.kind] if SOURCE.has(what.kind) else BECOMES.find_key(what.kind)
-		if you.pack.room_for(item) < 0 and not (shut_in and what.kind == Kind.WALL):
-			return ["Your pack is full", false]
-		if what.kind in [Kind.WALL, Kind.DOOR]:
-			return ["Take the %s back" % ITEM_NAMES[item], true]
 		if what.kind == Kind.BED:
+			var sleeper := rooms.sleeper(self, what)
+			if not sleeper in [you, null]:
+				return ["%s sleeps here" % sleeper.name, false]
+			if may_sleep():
+				return ["Sleep until morning", true]
 			var problem := rooms.problem(self, what)
-			return ["Pick up the bed" if problem == "" else "Pick up the bed. %s" % problem, true]
-		if BECOMES.has(item):
-			return ["Pick up the %s" % ITEM_NAMES[item], true]
+			return ["You are not tired yet" if sleeper == you else "Nobody sleeps here yet" if problem == "" else problem, false]
+		if you.pack.room_for(SOURCE[what.kind]) < 0:
+			return ["Your pack is full", false]
 		match what.kind:
 			Kind.TREE:
 				return ["Chop", true]
@@ -397,12 +418,17 @@ func is_held(what: Variant) -> bool:
 	return what is Thing and (SOURCE.has(what.kind) or what.kind == Kind.FIRE)
 
 
+## The mouse was clicked. What is in your hand goes down where you point. If it can't, or there is nothing to set down, you
+## use what you point at. Returns whether you did, so that a chore goes on while the button stays down.
+func click() -> bool:
+	if building.press(self) or not reaches(under_mouse()):
+		return false
+	use()
+	return true
+
+
 ## The use key was pressed. Chores go on for as long as it stays down; everything else happens once.
 func use() -> void:
-	_wall_side = Vector2i.ZERO
-	if can_set_down():
-		_set_down()
-		return
 	var what: Variant = target()
 	if what is Person:
 		if what == lost:
@@ -417,19 +443,16 @@ func use() -> void:
 		_unload(you)
 	elif what is Thing and what.kind == Kind.BENCH:
 		bench_used.emit()
-	elif what is Thing and BECOMES.values().has(what.kind) and what.kind != Kind.FIRE and prompt(what)[1]:
-		if what.kind == Kind.BED and may_sleep():
-			you.bed = what
-			rooms.share(self)
-			_go_to_bed()
-		elif phase() == Phase.DAY or not what.kind in Evenings.DOES:
-			_pick_up(what)
-		else:
-			you.chair = evenings.free_chair(self, what, you)
-			you.spot = what
-			you.pos = evenings.seat(what, you.chair)
-			you.face = you.pos.direction_to(what.centre())
-			you.doing = Doing.PLAYING
+	elif what is Thing and what.kind == Kind.BED and prompt(what)[1]:
+		you.bed = what
+		rooms.share(self)
+		_go_to_bed()
+	elif what is Thing and what.kind in Evenings.DOES and prompt(what)[1]:
+		you.chair = evenings.free_chair(self, what, you)
+		you.spot = what
+		you.pos = evenings.seat(what, you.chair)
+		you.face = you.pos.direction_to(what.centre())
+		you.doing = Doing.PLAYING
 
 
 func may_sleep() -> bool:
@@ -482,99 +505,11 @@ func placing() -> int:
 	return held() if BECOMES.has(held()) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
 
 
-## Whether the use key sets down what is in your hand. While something is in the way, you use that instead.
-func can_set_down() -> bool:
-	return placing() >= 0 and fits(placing(), site(placing()))
-
-
-## Where something would go: right in front of you. For a bed this is the end with the pillow.
-func site(building: int) -> Vector2i:
-	var here := Vector2i(you.pos.floor())
-	var ahead := here + _toward(you.face)
-	if building == Item.BED and (ahead.y < here.y or (ahead.y == here.y and not is_free(building, ahead))):
-		return ahead + Vector2i.UP
-	return ahead
-
-
-# The side that a direction points to most.
-func _toward(way: Vector2) -> Vector2i:
-	if absf(way.x) > absf(way.y):
-		return Vector2i.RIGHT if way.x > 0.0 else Vector2i.LEFT
-	return Vector2i.DOWN if way.y > 0.0 else Vector2i.UP
-
-
-## Every tile that something needs free: a pastime also needs its seats.
-func footprint(building: int, tile: Vector2i) -> Array[Vector2i]:
-	var tiles := Thing.tiles_of(BECOMES[building], tile)
-	if building in Evenings.KINDS:
-		tiles.append_array(evenings.seat_tiles(tile))
-	return tiles
-
-
-## Whether nothing stands where something would go. A door can also go into a wall. Apart from walls, nothing can go
-## right before a door.
-func is_free(building: int, tile: Vector2i) -> bool:
-	if building == Item.DOOR and things.has(tile) and things[tile].kind == Kind.WALL:
-		return true
-	for t in footprint(building, tile):
-		if ways.is_solid(t) or things.has(t) or evenings.is_seat(t):
-			return false
-	if building in [Item.WALL, Item.DOOR]:
-		return true
-	for t in Thing.tiles_of(BECOMES[building], tile):
-		for side in Rooms.SIDES:
-			if things.has(t + side) and things[t + side].kind == Kind.DOOR:
-				return false
-	return true
-
-
-## Whether it is free, and nobody is in the way. You can stand where a seat will be.
-func fits(building: int, tile: Vector2i) -> bool:
-	if not is_free(building, tile):
-		return false
-	var taken := Thing.tiles_of(BECOMES[building], tile)
-	for p: Person in helpers + [you]:
-		var at := Vector2i(p.pos.floor())
-		if at in taken or (p.doing == Doing.ASLEEP and at + Vector2i.DOWN in taken):
-			return false
-	return true
-
-
-func _set_down() -> void:
-	var building := placing()
-	if building == Item.WALL:
-		_wall_side = _toward(you.face)
-		_wall_along = Vector2i.ZERO
-	_put(building, site(building))
-
-
-# Puts up one of what is in your hand. If there are more of them in your pack, the next one is in your hand.
-func _put(building: int, tile: Vector2i) -> void:
-	var left := you.pack.slots[hand].y - 1
-	you.pack.slots[hand] = Vector2i(building, left) if left > 0 else Pack.EMPTY
-	if left == 0 and you.pack.count(building) > 0:
-		hand = you.pack.find(building)
-	if things.has(tile):  # a door that goes into a wall
-		_take_away(things[tile])
-		if you.pack.room_for(Item.WALL) >= 0:
-			you.pack.add(Item.WALL)
-	struck.emit(add(BECOMES[building], tile))
-	_after_building()
-
-
-# Takes something you made back into your hand. When you are shut in with a full pack, a wall just comes down.
-func _pick_up(thing: Thing) -> void:
-	_take_away(thing)
-	var item: int = BECOMES.find_key(thing.kind)
-	if you.pack.room_for(item) >= 0:
-		hand = you.pack.add(item)
-	_after_building()
-
-
 func _take_away(thing: Thing) -> void:
 	for tile in thing.tiles():
 		things.erase(tile)
 		ways.open(tile)
+	fires.erase(thing)
 	evenings.spots.erase(thing)
 	rooms.pieces.erase(thing)
 	rooms.beds.erase(thing)
@@ -601,33 +536,6 @@ func _after_building() -> void:
 func _look_for_a_way_out() -> void:
 	var way := ways.route(you.pos, stores.centre())
 	shut_in = (you.pos if way.is_empty() else way[-1]).distance_to(stores.centre()) > NEXT_TO
-
-
-# With the key held down after you set down a wall, the wall goes on beside you as you walk, and it turns corners with you.
-func _go_on_building() -> void:
-	if not using or held() != Item.WALL:
-		_wall_side = Vector2i.ZERO
-	if _wall_side == Vector2i.ZERO or heading == Vector2.ZERO:
-		return
-	var here := Vector2i(you.pos.floor())
-	var going := _toward(heading)
-	if going == -_wall_side:
-		if _wall_along != Vector2i.ZERO:
-			_go_on_with(here + _wall_side + _wall_along)
-		_wall_side = _wall_along
-	if going != _wall_side:
-		_wall_along = going
-	if _wall_side == Vector2i.ZERO:
-		return
-	_go_on_with(here + _wall_side)
-	var ahead: Thing = things.get(here + _wall_along)
-	if ahead != null and ahead.kind == Kind.WALL:
-		_go_on_with(here + _wall_side + _wall_along)
-
-
-func _go_on_with(tile: Vector2i) -> void:
-	if held() == Item.WALL and fits(Item.WALL, tile):
-		_put(Item.WALL, tile)
 
 
 func _pay(cost: Dictionary) -> void:
@@ -669,7 +577,7 @@ func _step_you(dt: float) -> void:
 		evenings.enjoy(self, you, dt)
 		return
 	you.spot = null
-	var what: Variant = target() if using and (_busy_with != null or not can_set_down()) else null
+	var what: Variant = target() if using else null
 	_busy_with = what if what is Thing else null
 	if heading != Vector2.ZERO:
 		you.face = heading.normalized()
@@ -678,7 +586,6 @@ func _step_you(dt: float) -> void:
 		var stride := you.face * minf(1.0, heading.length()) * YOUR_SPEED * _pace(you) * dt
 		ways.tread(you.pos, stride.length())
 		you.pos = ways.push_clear(you.pos + stride)
-		_go_on_building()
 	elif _busy_with != null and _work_on(you, _busy_with, dt):
 		you.doing = Doing.WORKING
 		you.face = you.pos.direction_to(_busy_with.centre())
@@ -847,7 +754,7 @@ func _home_fire() -> Thing:
 
 ## Whether a bedroll can lie on a tile. It is longer than a tile, so the one below has to be free too.
 func is_open_ground(tile: Vector2i) -> bool:
-	return rooms.at(tile) == null and is_free(Item.FIRE, tile) and is_free(Item.FIRE, tile + Vector2i.DOWN)
+	return rooms.at(tile) == null and building.trouble(self, Item.FIRE, tile) == "" and building.trouble(self, Item.FIRE, tile + Vector2i.DOWN) == ""
 
 
 ## A place for a bedroll, close to the fire, or to the stores while there is none.

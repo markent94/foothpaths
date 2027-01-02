@@ -59,12 +59,9 @@ func _draw() -> void:
 		_draw_site()
 	for who: Person in _speech:
 		_draw_speech(who, _speech[who][0])
-	if _world.can_set_down():
-		_draw_key("E", "Set it down here", true, _world.you.face.y > 0.5)
-	elif _world.target() != null:
-		_draw_prompt()
-	elif _world.placing() >= 0:
-		_draw_key("E", "There is no room here", false, _world.you.face.y > 0.5)
+	var beside_mouse := _draw_mouse_label()
+	if _world.target() != null:
+		_draw_prompt(beside_mouse)
 
 
 # A shape a little darker than the night around it, its eyes on you.
@@ -132,23 +129,88 @@ func _draw_badge(at: Vector2) -> void:
 
 # Where what is in your hand would go.
 func _draw_site() -> void:
-	var building := _world.placing()
-	var tile := _world.site(building)
-	for t in _world.footprint(building, tile):
-		box(t.x + 0.04, t.y + 0.04, 0.92, 0.92, Color(Color.WHITE if _world.can_set_down() else Look.WARNING, 0.4))
-	if building == World.Item.FIRE:
-		Icons.item(self, building, Vector2(tile) * T, T)
+	var building := _world.building
+	if building.is_drawing(_world):
+		_draw_plan()
+		return
+	var item := _world.placing()
+	var tile := building.site(_world)
+	var tiles := Thing.tiles_of(World.BECOMES[item], tile)
+	if item in Evenings.KINDS:
+		tiles.append_array(_world.evenings.seat_tiles(tile))
+	for t in tiles:
+		_mark(t, building.can_set_down(_world) or _world.rooms.is_piece(_world.things, t))
+	if item == World.Item.FIRE:
 		draw_arc((Vector2(tile) + World.MIDDLE) * T, World.FIRE_LIGHT * T, 0.0, TAU, 64, Color(Look.BLAZE, 0.8), 2.0, true)
-	elif building == World.Item.BED:
-		Icons.item(self, building, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
-	elif building == World.Item.WALL:  # see-through, as it is often right above your head
-		box(tile.x, tile.y + 0.5 - Prop.HALF - Prop.TALL, 1.0, Prop.HALF * 2.0, Color(Look.WALL_TOP, 0.6))
-		box(tile.x, tile.y + 0.5 + Prop.HALF - Prop.TALL, 1.0, Prop.TALL, Color(Look.LOG, 0.6))
+	if item == World.Item.BED:
+		Icons.item(self, item, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
+	elif item == World.Item.WALL:
+		_draw_wall_to_be(tile, {}, 0.6)
 	else:
-		Icons.item(self, building, Vector2(tile) * T, T)
+		Icons.item(self, item, Vector2(tile) * T, T)
 
 
-func _draw_prompt() -> void:
+# The room you are drawing: its floor, and the walls around it. Those you have no wall for are faint.
+func _draw_plan() -> void:
+	var inside := _world.building.drawn(_world).grow(-1)
+	if inside.size.x > 0 and inside.size.y > 0:
+		box(inside.position.x - 0.5, inside.position.y - 0.5, inside.size.x + 1.0, inside.size.y + 1.0, Color(Look.FLOOR, 0.5))
+	var left := _world.you.pack.count(World.Item.WALL)
+	var plan := _world.building.plan(_world)
+	for tile: Vector2i in plan:
+		if plan[tile] == "":
+			_draw_wall_to_be(tile, plan, 0.8 if left > 0 else 0.25)
+			left -= 1
+		else:
+			_mark(tile, false)
+
+
+func _mark(tile: Vector2i, possible: bool) -> void:
+	box(tile.x + 0.04, tile.y + 0.04, 0.92, 0.92, Color(Color.WHITE if possible else Look.WARNING, 0.4))
+
+
+# A wall as it will join up with those around it and the others you have drawn. It is see-through, as it is often right
+# above your head.
+func _draw_wall_to_be(tile: Vector2i, plan: Dictionary, solid: float) -> void:
+	var goes_on := Rooms.SIDES.map(func(side: Vector2i) -> bool: return plan.has(tile + side) or _world.rooms.is_piece(_world.things, tile + side))
+	var left := tile.x + (0.0 if goes_on[0] else 0.5 - Prop.HALF)
+	var right := tile.x + (1.0 if goes_on[1] else 0.5 + Prop.HALF)
+	var back := tile.y + 0.5 - Prop.HALF - Prop.TALL
+	var front := back + Prop.HALF * 2.0
+	var top := Color(Look.WALL_TOP, solid)
+	box(left, back, right - left, front - back, top)
+	if goes_on[2]:
+		box(tile.x + 0.5 - Prop.HALF, tile.y - Prop.TALL, Prop.HALF * 2.0, back - tile.y + Prop.TALL, top)
+	if goes_on[3]:
+		box(tile.x + 0.5 - Prop.HALF, front, Prop.HALF * 2.0, tile.y + 1.0 - Prop.TALL - front, top)
+		for face: Array in [[left, tile.x + 0.5 - Prop.HALF], [tile.x + 0.5 + Prop.HALF, right]]:
+			box(face[0], front, face[1] - face[0], Prop.TALL, Color(Look.LOG, solid))
+	else:
+		box(left, front, right - left, Prop.TALL, Color(Look.LOG, solid))
+
+
+# What the mouse buttons do, beside what you point at: over it if it is above you, and else below. Returns where that is.
+func _draw_mouse_label() -> Rect2:
+	var building := _world.building
+	var does := building.prompts(_world)
+	var item := _world.placing()
+	var around := Rect2(building.aim.floor(), Vector2.ONE)
+	if item >= 0:
+		around = Rect2(building.site(_world), Vector2(1.0, Thing.tiles_of(World.BECOMES[item], Vector2i.ZERO).size()))
+	elif not does.is_empty():
+		around = Rect2(building.piece(_world).tile, Vector2(1.0, building.piece(_world).tiles().size()))
+		box(around.position.x, around.position.y, around.size.x, around.size.y, Color.TRANSPARENT, Look.CREAM, 0.05)
+	elif _world.under_mouse() != null and not _world.reaches(_world.under_mouse()) and _world.you.doing != World.Doing.ASLEEP:
+		does.append(PackedStringArray(["", "Walk closer"]))
+	if does.is_empty():
+		return Rect2()
+	var is_above := around.get_center().y < (building.corner.y + 0.5 if building.is_drawing(_world) else _world.you.pos.y)
+	var at := Vector2(around.get_center().x, around.position.y - 0.25 if is_above else around.end.y + 0.15)
+	return _draw_label(does, at * T, is_above)
+
+
+# A ring around what you would use, and what that does. That is left out where it would cover the label at the mouse.
+func _draw_prompt(beside_mouse: Rect2) -> void:
 	var what: Variant = _world.target()
 	if _world.you.doing == World.Doing.WORKING:
 		return
@@ -157,25 +219,40 @@ func _draw_prompt() -> void:
 	draw_arc(Vector2.ZERO, 0.62 * T, 0.0, TAU, 32, Color(Look.CREAM, 0.9), 3.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var does := _world.prompt(what)
+	var key := "Click" if what == _world.under_mouse() else "E"
+	var label: Array[PackedStringArray] = [PackedStringArray([("" if not does[1] else "Hold " + key if _world.is_held(what) else key), does[0]])]
 	var lower := at.y - _world.you.pos.y
+	var feet := _world.you.pos * T
 	if what is Person:  # below both of you, clear of what they say
-		_draw_key("E", does[0], does[1], false, maxf(0.0, lower))
+		_draw_label(label, feet + Vector2(0.0, 0.45 + maxf(0.0, lower)) * T, false, beside_mouse)
+	elif lower > 0.3:
+		_draw_label(label, feet + Vector2(0.0, -1.35) * T, true, beside_mouse)
 	else:
-		_draw_key("Hold E" if _world.is_held(what) else "E", does[0], does[1], lower > 0.3)
+		_draw_label(label, feet + Vector2(0.0, 0.45) * T, false, beside_mouse)
 
 
-# A key and what it does: some tiles below your feet, or over your head while there is something to see below.
-func _draw_key(key: String, text: String, possible: bool, overhead: bool, lower := 0.0) -> void:
+# Keys or buttons and what each of them does, in a row. A text without a key is something that can't be done. It hangs from
+# a point or stands on it, and is not drawn at all where it would touch the area to avoid.
+func _draw_label(parts: Array[PackedStringArray], at: Vector2, stands: bool, avoid := Rect2()) -> Rect2:
 	var font := Look.bold()
-	var key_size := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15) + Vector2(12, 2) if possible else Vector2(-8, 20)
-	var size := Vector2(key_size.x + 8.0 + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x, key_size.y) + PAD * 2.0
-	var at := _world.you.pos * T + Vector2(-size.x * 0.5, -1.35 * T - size.y if overhead else (0.45 + lower) * T)
-	draw_style_box(_prompt_box, Rect2(at, size))
-	at += PAD
-	if possible:
-		draw_style_box(_key_box, Rect2(at, key_size))
-		draw_string(font, at + Vector2(6.0, 1.0 + font.get_ascent(15)), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.INK)
-	draw_string(font, at + Vector2(key_size.x + 8.0, 1.0 + font.get_ascent(15)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if possible else Look.CREAM_DIM)
+	var size := Vector2(0.0, font.get_string_size("E", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).y + 2.0)
+	var widths: Array[Vector2] = []  # of the key and of the text, for each part
+	for part in parts:
+		var key := font.get_string_size(part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0 if part[0] != "" else 0.0
+		widths.append(Vector2(key, font.get_string_size(part[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x))
+		size.x += widths[-1].x + widths[-1].y + (14.0 if widths.size() > 1 else 0.0)
+	var place := Rect2(at - Vector2((size.x + PAD.x * 2.0) * 0.5, size.y + PAD.y * 2.0 if stands else 0.0), size + PAD * 2.0)
+	if place.intersects(avoid):
+		return Rect2()
+	draw_style_box(_prompt_box, place)
+	var pen := place.position + PAD
+	for k in parts.size():
+		if parts[k][0] != "":
+			draw_style_box(_key_box, Rect2(pen, Vector2(widths[k].x - 8.0, size.y)))
+			draw_string(font, pen + Vector2(6.0, 1.0 + font.get_ascent(15)), parts[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.INK)
+		draw_string(font, pen + Vector2(widths[k].x, 1.0 + font.get_ascent(15)), parts[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.CREAM if parts[k][0] != "" else Look.CREAM_DIM)
+		pen.x += widths[k].x + widths[k].y + 14.0
+	return place
 
 
 # A speech bubble over whoever talks. If they are out of sight it sits at the edge of the view, on their side.

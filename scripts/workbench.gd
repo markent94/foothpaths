@@ -48,7 +48,12 @@ class Recipe:
 		draw_string(Look.bold(), Vector2(10, 27), _key, HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
 		Icons.item(self, item, Vector2(44, 6), 32.0)
 		var many := " x%d" % World.MAKES[item] if World.MAKES.has(item) else ""
-		draw_string(Look.bold(), Vector2(88, 19), World.ITEM_NAMES[item].capitalize() + many, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		var title := World.ITEM_NAMES[item].capitalize() + many
+		draw_string(Look.bold(), Vector2(88, 19), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+		var carried := _world.you.pack.count(item)
+		if carried > 0:
+			var x_after := 98.0 + Look.bold().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			draw_string(Look.bold(), Vector2(x_after, 19), "%d in your pack" % carried, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.BLAZE)
 		draw_string(Look.regular(), Vector2(88, 36), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
 		var cost: Dictionary = World.COSTS[item]
 		var x := SIZE.x - cost.size() * 50.0
@@ -83,7 +88,7 @@ func _init(world: World) -> void:
 		recipe.picked.connect(chosen.emit.bind(items[which]))
 		columns.add_child(recipe)
 	var foot := Label.new()
-	foot.text = "It uses what is in your pack and your stores. Esc or E closes this."
+	foot.text = "Make as much as you like, from your pack and your stores. Walk away to close this."
 	foot.add_theme_font_size_override("font_size", 13)
 	foot.add_theme_color_override("font_color", Look.CREAM_DIM)
 	lines.add_child(foot)
