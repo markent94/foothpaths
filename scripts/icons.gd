@@ -7,14 +7,14 @@ const EDGE := Color("1d140e")
 
 
 static func item(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
-	if which in World.MATERIALS:
+	if which in Items.materials:
 		_material(on, which, at, u)
 	else:
 		_made(on, which, at, u)
 
 
 static func _material(on: CanvasItem, which: int, at: Vector2, u: float) -> void:
-	var fill := Look.ITEM_COLORS[which]
+	var fill: Color = Items.tint[which]
 	match which:
 		World.Item.WATER:
 			# A drop: a point on top of a round belly, joined where the sides touch the circle.

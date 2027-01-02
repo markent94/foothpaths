@@ -92,10 +92,10 @@ func _draw_fun(p: Person) -> void:
 		var rise := fposmod(_time * 0.4 + k * 0.5 + p.coat * 0.17, 1.0)
 		var at := p.pos + Vector2(0.18 + sin(rise * 5.0 + k * 2.0) * 0.14, -1.0 - rise * 0.8)
 		var shown := sin(rise * PI)
-		if p.spot.kind == p.loves:
+		if p.spot.item == p.loves:
 			for half: float in [-0.05, 0.05]:
-				disc(at + Vector2(half, 0.0), 0.06, Color(Look.ITEM_COLORS[World.Item.FOOD], shown))
-			poly(PackedVector2Array([at + Vector2(-0.1, 0.03), at + Vector2(0.1, 0.03), at + Vector2(0.0, 0.14)]), Color(Look.ITEM_COLORS[World.Item.FOOD], shown))
+				disc(at + Vector2(half, 0.0), 0.06, Color(Items.tint[World.Item.FOOD], shown))
+			poly(PackedVector2Array([at + Vector2(-0.1, 0.03), at + Vector2(0.1, 0.03), at + Vector2(0.0, 0.14)]), Color(Items.tint[World.Item.FOOD], shown))
 		else:
 			disc(at + Vector2(-0.04, 0.1), 0.05, Color(Look.CREAM, shown))
 			line(at + Vector2(0.0, 0.1), at + Vector2(0.0, -0.1), Color(Look.CREAM, shown), 0.03)
@@ -138,7 +138,7 @@ func _draw_site() -> void:
 	var item := _world.placing()
 	var tile := building.site(_world)
 	var tiles := building.tiles_of(item, tile)
-	if item in Evenings.KINDS:
+	if item in Items.does:
 		tiles.append_array(_world.evenings.seat_tiles(tile))
 	for t in tiles:
 		_mark(t, building.can_set_down(_world) or _world.rooms.is_piece(_world.things, t))
@@ -148,7 +148,7 @@ func _draw_site() -> void:
 		Icons.item(self, item, (Vector2(tile) + Vector2(-0.5, 0.0)) * T, 2.0 * T)
 	elif item == World.Item.WALL:
 		_draw_wall_to_be(tile, {}, 0.6)
-	elif item in World.FLOORS:
+	elif item in Items.floors:
 		Floors.lay(self, item, Rect2(tile, Vector2.ONE), 0.6)
 	else:
 		Icons.item(self, item, Vector2(tile) * T, T)

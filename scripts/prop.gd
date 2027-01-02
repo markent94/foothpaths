@@ -58,7 +58,7 @@ func _draw() -> void:
 			for spot: Array in [[Vector2(-0.22, -0.06), 0.28], [Vector2(0.22, -0.06), 0.28], [Vector2(0.0, -0.24), 0.3]]:
 				disc(spot[0], spot[1], Look.BUSH)
 			for i in thing.stock:
-				disc(BERRY_SPOTS[i], 0.085, Look.ITEM_COLORS[World.Item.FOOD], Look.INK, 0.025)
+				disc(BERRY_SPOTS[i], 0.085, Items.tint[World.Item.FOOD], Look.INK, 0.025)
 		World.Kind.ROCK:
 			_shadow(0.5)
 			for k in ceili(thing.stock * 0.75):
@@ -134,7 +134,7 @@ func _draw_stores() -> void:
 	for x: float in [-0.18, 0.16]:
 		line(Vector2(x, -0.24), Vector2(x, 0.34), Look.LOG_DARK, 0.04)
 	box(0.08, -0.56, 0.36, 0.34, Look.TIMBER, Look.INK)
-	disc(Vector2(0.26, -0.56), 0.11, Look.ITEM_COLORS[World.Item.FOOD], Look.INK, 0.025)
+	disc(Vector2(0.26, -0.56), 0.11, Items.tint[World.Item.FOOD], Look.INK, 0.025)
 
 
 # A bench with a hammer and a saw on it, and shavings underneath.

@@ -71,7 +71,7 @@ func _draw() -> void:
 # What they hold while they are not at work, as an Item, or -1. A lantern that is lit goes in your other hand.
 func _in_hand() -> int:
 	if _who != _world.you:
-		return World.TOOL_OF.get(_who.chore, -1)
+		return Items.tool.get(_who.chore, -1)
 	return -1 if _world.held() == World.Item.LANTERN and _world.lantern_light() > 0.0 else _world.held()
 
 
@@ -134,9 +134,9 @@ func _draw_pack(hip: Vector2, side: float, from_behind: bool) -> void:
 
 # The tool is raised slowly and brought down fast, landing just as the piece comes off. Without one you use your hands.
 func _draw_tool(hip: Vector2, side: float) -> void:
-	if _who.task < 0 or (_who == _world.you and _who.pack.count(World.TOOL_OF[_who.task]) == 0):
+	if _who.task < 0 or (_who == _world.you and _who.pack.count(Items.tool[_who.task]) == 0):
 		return
-	var tool: int = World.TOOL_OF[_who.task]
+	var tool: int = Items.tool[_who.task]
 	var hand := hip + Vector2(side * 0.3, -0.16)
 	if tool == World.Item.BASKET or tool == World.Item.BUCKET:
 		Icons.item(self, tool, (hand + Vector2(-0.17, -0.05 + sin(_who.work * PI) * 0.1)) * T, 0.36 * T)

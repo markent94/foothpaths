@@ -25,7 +25,7 @@ func count(item: int) -> int:
 ## The slot that one more of an item would go into, or -1 if there is no room for it.
 func room_for(item: int) -> int:
 	for i in slots.size():
-		if item in World.STACKED and slots[i].x == item and slots[i].y < stack:
+		if Items.stacks(item) and slots[i].x == item and slots[i].y < stack:
 			return i
 	return slots.find(EMPTY)
 
@@ -34,8 +34,8 @@ func can_take(item: int, many: int) -> bool:
 	var room := 0
 	for slot in slots:
 		if slot == EMPTY:
-			room += stack if item in World.STACKED else 1
-		elif slot.x == item and item in World.STACKED:
+			room += stack if Items.stacks(item) else 1
+		elif slot.x == item and Items.stacks(item):
 			room += stack - slot.y
 	return room >= many
 
@@ -62,12 +62,12 @@ func remove(item: int) -> void:
 ## How many pieces of material are in it.
 func gathered() -> int:
 	var total := 0
-	for item in World.MATERIALS:
+	for item in Items.materials:
 		total += count(item)
 	return total
 
 
 func drop_gathered() -> void:
 	for i in slots.size():
-		if slots[i].x in World.MATERIALS:
+		if slots[i].x in Items.materials:
 			slots[i] = EMPTY

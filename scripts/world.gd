@@ -15,8 +15,9 @@ extends RefCounted
 ## Murks live in the dark and never step into the light. A lantern keeps them off for as long as it
 ## burns. Without light they catch you, and you come round at home without what you gathered.
 ##
-## Murks, Evenings (what people do after work), Building (setting things down), Rooms (what walls close off, and who sleeps
-## where), Folk (who turns up), Ways (getting around) and Planting (laying out the map) hold the rest of the rules.
+## Items describes everything you can carry. Murks, Evenings (what people do after work), Building (setting things down), Rooms
+## (what walls close off, and who sleeps where), Folk (who turns up), Ways (getting around) and Planting (laying out the map)
+## hold the rest of the rules.
 ##
 ## Distances are in tiles and times in seconds.
 
@@ -68,42 +69,13 @@ const SLEEP_SECONDS := 60.0
 const BEDROLL_REST := 0.6  # the most that a night on the ground gives; a bed gives all of it
 const HELPERS_LOW := 0.25  # helpers with this little left of something are weak, and you can see it
 
-const ITEM_NAMES: Array[String] = ["food", "water", "wood", "stone", "axe", "basket", "bucket", "pick", "lantern", "campfire", "wall", "door", "bed", "game table", "drum", "flower bed", "wood floor", "stone path"]
-const MATERIALS: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE]  # what you gather; the rest is made
-const STACKED: Array[int] = [Item.FOOD, Item.WATER, Item.WOOD, Item.STONE, Item.WALL, Item.PLANKS, Item.PAVING]  # what shares a slot with more of its kind
-const TOOL_OF := {Item.FOOD: Item.BASKET, Item.WATER: Item.BUCKET, Item.WOOD: Item.AXE, Item.STONE: Item.PICK}
 const SOURCE := {Kind.TREE: Item.WOOD, Kind.BUSH: Item.FOOD, Kind.ROCK: Item.STONE, Kind.POND: Item.WATER}
 const YIELD := {Kind.TREE: 3, Kind.BUSH: 4, Kind.ROCK: 4}  # a pond never runs dry
 const REGROW := {Kind.TREE: 150.0, Kind.BUSH: 110.0, Kind.ROCK: 200.0}  # since something was last taken
-const GATHER_SECONDS := {Item.FOOD: 0.45, Item.WATER: 0.45, Item.WOOD: 0.6, Item.STONE: 0.7}  # for you, with the right tool
-const BARE_HANDS := 2.2  # how much longer you take without it
+const BARE_HANDS := 2.2  # how much longer a chore takes you without the tool for it
 const HELPER_SLOWER := 6.0  # how much longer a helper takes
 const KNACK_SLOWER := 3.0  # and how much longer at what they are good at
 const FEED_SECONDS := 0.35  # to put one wood on a fire
-
-const COSTS := {  # what you work with, and then what makes a home, in the order of the workbench
-	Item.FIRE: {Item.WOOD: 5},
-	Item.LANTERN: {Item.WOOD: 3, Item.STONE: 2},
-	Item.AXE: {Item.WOOD: 3, Item.STONE: 2},
-	Item.BASKET: {Item.WOOD: 4},
-	Item.BUCKET: {Item.WOOD: 4},
-	Item.PICK: {Item.WOOD: 3, Item.STONE: 3},
-	Item.PAVING: {Item.STONE: 2},
-	Item.WALL: {Item.WOOD: 4, Item.STONE: 2},
-	Item.DOOR: {Item.WOOD: 2},
-	Item.PLANKS: {Item.WOOD: 2},
-	Item.BED: {Item.WOOD: 4},
-	Item.GAMES: {Item.WOOD: 4, Item.STONE: 1},
-	Item.DRUM: {Item.WOOD: 4},
-	Item.FLOWERS: {Item.WOOD: 2, Item.WATER: 3},
-}
-const MAKES := {Item.WALL: 8, Item.PLANKS: 8, Item.PAVING: 8}  # how many you get at once; one of everything else
-const BECOMES := {  # what you can set down, and what it is once it stands there
-	Item.FIRE: Kind.FIRE, Item.WALL: Kind.WALL, Item.DOOR: Kind.DOOR, Item.BED: Kind.BED,
-	Item.GAMES: Kind.GAMES, Item.DRUM: Kind.DRUM, Item.FLOWERS: Kind.FLOWERS,
-}
-
-const FLOORS: Array[int] = [Item.PLANKS, Item.PAVING]  # what you lay on the ground, under everything else
 
 const FIRE_HOLDS := 6  # how much wood fits on a fire
 const BURN_SECONDS := 28.0  # how long one wood burns
@@ -118,13 +90,6 @@ const REFILL_SECONDS := 4.0
 const CALL_EVERY := 6.0  # how often the lost one calls out
 const CALL_CARRIES := 32.0
 
-# What people say, by the item they have a knack for.
-const PASTS := {
-	Item.FOOD: "I grew up picking berries. Give me a basket and I'll keep us fed.",
-	Item.WATER: "I carried water for a whole village once. All I need is a bucket.",
-	Item.WOOD: "I used to fell trees. Hand me an axe and I'll get to work.",
-	Item.STONE: "My family cut stone. With a pick I'd be useful here.",
-}
 const WELL_SUITED := "This is what I do best. Leave it to me."
 const ILL_SUITED := "I'll manage. I'd be quicker with a %s, mind."
 const AT_WORK: Array[String] = ["Off you go. I've got this.", "It's good to have something to do again.", "I like it here, you know."]
@@ -382,16 +347,16 @@ func prompt(what: Variant) -> Array:
 		if what == lost:
 			return ["Take %s home" % lost.name, true]
 		if chore_to_give(what) >= 0 and what.chore >= 0:
-			return ["Swap %s's %s for the %s" % [what.name, ITEM_NAMES[TOOL_OF[what.chore]], ITEM_NAMES[held()]], true]
+			return ["Swap %s's %s for the %s" % [what.name, Items.name[Items.tool[what.chore]], Items.name[held()]], true]
 		if chore_to_give(what) >= 0:
-			return ["Give %s the %s" % [what.name, ITEM_NAMES[held()]], true]
+			return ["Give %s the %s" % [what.name, Items.name[held()]], true]
 		return ["Talk to %s" % what.name, true]
 	if what is Thing:
 		if what.kind == Kind.STORES:
 			if you.pack.gathered() > 0:
 				return ["Put away what you gathered", true]
 			var many := you.pack.slots[hand].y
-			return ["Put %s away" % ("the " + ITEM_NAMES[held()] if many == 1 else "%d %ss" % [many, ITEM_NAMES[held()]]), true]
+			return ["Put %s away" % ("the " + Items.name[held()] if many == 1 else "%d %ss" % [many, Items.name[held()]]), true]
 		if what.kind == Kind.BENCH:
 			return ["Make something", true]
 		if what.kind == Kind.FIRE:
@@ -399,10 +364,10 @@ func prompt(what: Variant) -> Array:
 			if what.stock >= FIRE_HOLDS:
 				return ["Enough wood for the night", false]
 			return ["Add wood, %s" % level, true] if have(Item.WOOD) > 0 else ["Needs wood, %s" % level, false]
-		if what.kind in Evenings.DOES and phase() == Phase.DAY:
+		if what.item in Items.does and phase() == Phase.DAY:
 			return ["Wait until evening", false]
-		if what.kind in Evenings.DOES:
-			return [Evenings.DOES[what.kind], true] if evenings.free_chair(self, what, you) >= 0 else ["Every seat is taken", false]
+		if what.item in Items.does:
+			return [Items.does[what.item], true] if evenings.free_chair(self, what, you) >= 0 else ["Every seat is taken", false]
 		if what.kind == Kind.BED:
 			var sleeper := rooms.sleeper(self, what)
 			if not sleeper in [you, null]:
@@ -461,7 +426,7 @@ func use() -> void:
 		you.bed = what
 		rooms.share(self)
 		_go_to_bed()
-	elif what is Thing and what.kind in Evenings.DOES and prompt(what)[1]:
+	elif what is Thing and what.item in Items.does and prompt(what)[1]:
 		you.chair = evenings.free_chair(self, what, you)
 		you.spot = what
 		you.pos = evenings.seat(what, you.chair)
@@ -485,13 +450,13 @@ func held() -> int:
 
 ## The chore someone would take over if you gave them what is in your hand, or -1.
 func chore_to_give(p: Person) -> int:
-	var chore: Variant = TOOL_OF.find_key(held())
+	var chore: Variant = Items.tool.find_key(held())
 	return -1 if chore == null or chore == p.chore else chore
 
 
 ## How many of something you get at once at the workbench. What you have put away comes out again before you make more.
 func batch(item: int) -> int:
-	var many: int = MAKES.get(item, 1)
+	var many: int = Items.batch.get(item, 1)
 	return mini(many, kept[item]) if kept.has(item) else many
 
 
@@ -500,9 +465,9 @@ func why_not(item: int) -> String:
 	if item == Item.LANTERN and has_lantern():
 		return "You have a lantern already."
 	var needs := PackedStringArray()
-	for material: int in COSTS[item] if not kept.has(item) else {}:
-		if have(material) < COSTS[item][material]:
-			needs.append("%d more %s" % [COSTS[item][material] - have(material), ITEM_NAMES[material]])
+	for material: int in Items.cost[item] if not kept.has(item) else {}:
+		if have(material) < Items.cost[item][material]:
+			needs.append("%d more %s" % [Items.cost[item][material] - have(material), Items.name[material]])
 	if not needs.is_empty():
 		return "You need %s for that." % " and ".join(needs)
 	return "Your pack is full. Put something away first." if not you.pack.can_take(item, batch(item)) else ""
@@ -518,7 +483,7 @@ func craft(item: int) -> void:
 		if kept[item] == 0:
 			kept.erase(item)
 	else:
-		_pay(COSTS[item])
+		_pay(Items.cost[item])
 		if item == Item.LANTERN:
 			oil = 1.0
 	for n in many:
@@ -540,7 +505,7 @@ func keep(item: int, many: int) -> void:
 
 ## What is in your hand to set down, as an Item, or -1.
 func placing() -> int:
-	return held() if (BECOMES.has(held()) or held() in FLOORS) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
+	return held() if (held() in Items.becomes or held() in Items.floors) and not you.doing in [Doing.ASLEEP, Doing.PLAYING] else -1
 
 
 ## Lays a floor on a tile, in place of any other.
@@ -599,7 +564,7 @@ func _pay(cost: Dictionary) -> void:
 func _usable(thing: Thing) -> bool:
 	if thing.kind == Kind.STORES:
 		return you.pack.gathered() > 0 or held() >= 0
-	if thing.kind in Evenings.DOES:
+	if thing.item in Items.does:
 		return thing != you.spot
 	return thing.stock > 0 if YIELD.has(thing.kind) else thing.kind in [Kind.POND, Kind.BENCH, Kind.FIRE, Kind.BED]
 
@@ -655,11 +620,11 @@ func _go_to_bed() -> void:
 # They take the tool from your hand. If they had one already, you get that one back.
 func _hand_over(p: Person) -> void:
 	var chore := chore_to_give(p)
-	you.pack.slots[hand] = Pack.EMPTY if p.chore < 0 else Vector2i(TOOL_OF[p.chore], 1)
+	you.pack.slots[hand] = Pack.EMPTY if p.chore < 0 else Vector2i(Items.tool[p.chore], 1)
 	p.chore = chore
 	p.goal = null
 	p.met = true
-	said.emit(p, WELL_SUITED if chore == p.knack else ILL_SUITED % ITEM_NAMES[TOOL_OF[p.knack]])
+	said.emit(p, WELL_SUITED if chore == p.knack else ILL_SUITED % Items.name[Items.tool[p.knack]])
 
 
 func _chat(p: Person) -> void:
@@ -671,10 +636,10 @@ func _chat(p: Person) -> void:
 	elif lack >= 0:
 		said.emit(p, LACKS[lack])
 	elif p.chore < 0:
-		said.emit(p, PASTS[p.knack])
+		said.emit(p, Items.past[p.knack])
 	elif not p.has_told or (not evenings.has(p.loves) and _rng.randf() < 0.4):
 		p.has_told = true
-		said.emit(p, Evenings.WISHES[p.loves])
+		said.emit(p, Items.wish[p.loves])
 	elif phase() == Phase.DAY:
 		said.emit(p, Evenings.AFTERWARDS if p.joy > Evenings.LIKED and _rng.randf() < 0.5 else _pick(AT_WORK))
 	else:
@@ -709,7 +674,7 @@ func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 		return false
 	var item: int = SOURCE[thing.kind]
 	p.task = item
-	p.work += dt / GATHER_SECONDS[item] / _slowness(p, item)
+	p.work += dt / Items.seconds[item] / _slowness(p, item)
 	if p.work >= 1.0:
 		p.work = 0.0
 		p.pack.add(item)
@@ -726,12 +691,12 @@ func _work_on(p: Person, thing: Thing, dt: float) -> bool:
 # How much longer a chore takes someone than it takes you with the right tool. Yours helps from inside your pack.
 func _slowness(p: Person, item: int) -> float:
 	if p == you:
-		return 1.0 if you.pack.count(TOOL_OF[item]) > 0 else BARE_HANDS
+		return 1.0 if you.pack.count(Items.tool[item]) > 0 else BARE_HANDS
 	return (KNACK_SLOWER if p.knack == item else HELPER_SLOWER) / _vigour(p)
 
 
 func _unload(p: Person) -> void:
-	for item in MATERIALS:
+	for item in Items.materials:
 		store[item] += p.pack.count(item)
 	p.pack.drop_gathered()
 	struck.emit(stores)
@@ -878,7 +843,7 @@ func _unwind(p: Person, dt: float) -> void:
 		p.doing = Doing.PLAYING
 		p.face = p.pos.direction_to(p.spot.centre())
 		evenings.enjoy(self, p, dt)
-		if not p.settled and p.spot.kind == p.loves and p.joy > 0.2 and you.doing == Doing.PLAYING and you.spot == p.spot:
+		if not p.settled and p.spot.item == p.loves and p.joy > 0.2 and you.doing == Doing.PLAYING and you.spot == p.spot:
 			_open_up(p)
 	elif _is_stuck(p):
 		p.barred.append(p.spot)
@@ -889,7 +854,7 @@ func _open_up(p: Person) -> void:
 	p.settled = true
 	for n in EXTRA_ROOM:
 		p.pack.slots.append(Pack.EMPTY)
-	said.emit(p, Evenings.STORIES[p.loves])
+	said.emit(p, Items.story[p.loves])
 	told.emit("%s feels at home here now, and will carry more." % p.name)
 
 
@@ -1032,7 +997,9 @@ func fall() -> void:
 
 func add(kind: int, tile: Vector2i) -> Thing:
 	var thing := Thing.new()
+	var item: Variant = Items.becomes.find_key(kind)
 	thing.kind = kind
+	thing.item = -1 if item == null else item
 	thing.tile = tile
 	thing.stock = YIELD.get(kind, 0)
 	for t in thing.tiles():
@@ -1041,7 +1008,7 @@ func add(kind: int, tile: Vector2i) -> Thing:
 			ways.close(t)
 	if kind == Kind.FIRE:
 		fires.append(thing)
-	if kind in Evenings.DOES:
+	if thing.item in Items.does:
 		evenings.spots.append(thing)
 	if kind in [Kind.WALL, Kind.DOOR]:
 		rooms.pieces.append(thing)

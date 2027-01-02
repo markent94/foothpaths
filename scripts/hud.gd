@@ -36,7 +36,7 @@ class Slot:
 		if inside == Pack.EMPTY:
 			return
 		Icons.item(self, inside.x, Vector2(15, 14), 34.0)
-		if inside.x in World.STACKED:
+		if Items.stacks(inside.x):
 			draw_string_outline(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, 5, Look.SIGN_DEEP)
 			draw_string(Look.bold(), Vector2(0, 55), str(inside.y), HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 7.0, 16, Look.CREAM)
 
@@ -99,7 +99,7 @@ func _init(world: World) -> void:
 	next.add_child(_next_text)
 
 	var you := _card(_corner(Control.PRESET_BOTTOM_LEFT), 200.0)
-	for row: Array in [["Food", Look.ITEM_COLORS[World.Item.FOOD]], ["Water", Look.ITEM_COLORS[World.Item.WATER]], ["Rest", Look.REST], ["Lantern", Look.BLAZE]]:
+	for row: Array in [["Food", Items.tint[World.Item.FOOD]], ["Water", Items.tint[World.Item.WATER]], ["Rest", Look.REST], ["Lantern", Look.BLAZE]]:
 		var both := HBoxContainer.new()
 		var title := _label(row[0], 14, true)
 		title.custom_minimum_size.x = 62.0
@@ -161,7 +161,7 @@ func show_state(paused: bool, delta: float) -> void:
 		_held_item = _world.held()
 		_held_left = HELD_SECONDS
 		if _held_item >= 0:
-			_held.text = "%s. %s" % [World.ITEM_NAMES[_held_item].capitalize(), Hints.ABOUT[_held_item]]
+			_held.text = "%s. %s" % [Items.name[_held_item].capitalize(), Items.about[_held_item]]
 	_held_box.visible = _held_item >= 0 and _held_left > 0.0 and not bench.visible
 	_news_left -= delta
 	_news_box.visible = _news_left > 0.0

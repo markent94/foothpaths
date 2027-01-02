@@ -50,8 +50,6 @@ const MURK_EYE := Color("eaf5a6")
 const COATS: Array[Color] = [Color("f0b93a"), Color("d9573c"), Color("3f8fd0"), Color("2f9c94"), Color("8d6cc4"), Color("dd7ba3"), Color("e9ddc3")]
 const HAIR: Array[Color] = [Color("5b3a22"), Color("c9682c"), Color("2b2633"), Color("e3b95c"), Color("8a5a33"), Color("a9a5a0")]
 const SKIN: Array[Color] = [Color("f2d2ad"), Color("fae0c8"), Color("d9a877"), Color("b87f52"), Color("8c5a3a")]
-## Indexed by World.Item.
-const ITEM_COLORS: Array[Color] = [Color("c9324c"), Color("4a9fd8"), Color("9a6a38"), Color("9093a0")]
 
 static var _regular: SystemFont
 static var _bold: SystemFont

@@ -3,6 +3,7 @@ extends RefCounted
 ## Something that stands on one tile, or on two for a bed.
 
 var kind: int  # World.Kind
+var item: int  # what you have in your hand once you take it back, as a World.Item, or -1 if you cannot
 var tile: Vector2i  # for a bed, the one with the pillow
 var stock := 0  # pieces left to gather, or the wood on a fire
 var grow_in := 0.0  # until it is full again

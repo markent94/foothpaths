@@ -6,9 +6,9 @@ const SUB := 2  # trail cells per tile, each way
 const BODY := 0.28  # how wide a person is, as a radius
 const TRAIL_PACE := 0.3  # how much faster a fully worn trail is than untrodden grass
 const FLOOR_PACE := 1.5  # how many times as fast a floor is
-# How far things reach from the middle of their tile. Anything not listed fills its tile.
-const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5, World.Kind.FIRE: 0.36,
-	World.Kind.GAMES: 0.42, World.Kind.DRUM: 0.34, World.Kind.FLOWERS: 0.42}
+# How far what grows here reaches from the middle of its tile. For what you set down that is in Items. Anything else fills
+# its tile.
+const GIRTH := {World.Kind.TREE: 0.34, World.Kind.BUSH: 0.4, World.Kind.ROCK: 0.42, World.Kind.THICKET: 0.5}
 
 var trails := PackedFloat32Array()  # 0..1 per trail cell: how trodden the ground is
 var layout := 0  # changes whenever something gets in the way or out of it
@@ -143,8 +143,9 @@ func push_clear(at: Vector2) -> Vector2:
 func _push(at: Vector2, tile: Vector2i) -> Vector2:
 	var thing: Thing = _things.get(tile)
 	var middle := Vector2(tile) + World.MIDDLE
-	if thing != null and GIRTH.has(thing.kind):
-		var gap: float = GIRTH[thing.kind] + BODY - at.distance_to(middle)
+	var girth: float = GIRTH.get(thing.kind, Items.girth.get(thing.item, 0.0)) if thing != null else 0.0
+	if girth > 0.0:
+		var gap := girth + BODY - at.distance_to(middle)
 		return middle.direction_to(at) * gap if gap > 0.0 else Vector2.ZERO
 	if thing != null and thing.kind == World.Kind.WALL:
 		var clear := at

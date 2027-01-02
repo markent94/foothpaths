@@ -4,8 +4,8 @@ extends SceneTree
 ##   godot --headless --path . -s tests/test_world.gd [-- layout chores ...]
 ## Much quicker is tests/run_all.gd, which runs the parts at the same time, and the scripted plays too.
 
-const PARTS: Array[String] = ["layout", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms", "beds",
-	"stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "month1", "month2", "month3"]
+const PARTS: Array[String] = ["layout", "items", "chores", "pack", "bench", "mouse", "walking", "sleep", "stranger", "helpers", "rooms",
+	"beds", "stuck", "floors", "anyhow", "dark", "rescue", "folk", "tired", "evening", "rec", "month1", "month2", "month3"]
 const DT := 1.0 / 30.0
 const Item := World.Item
 const Kind := World.Kind
@@ -217,8 +217,8 @@ func _plot(world: World, size: Vector2i) -> Vector2i:
 
 ## Gets what it takes to make something, and makes it.
 func _make(world: World, item: int) -> void:
-	for material: int in World.COSTS[item]:
-		world.store[material] += World.COSTS[item][material]
+	for material: int in Items.cost[item]:
+		world.store[material] += Items.cost[item][material]
 	world.craft(item)
 
 
@@ -300,6 +300,28 @@ func _test_layout() -> void:
 	_check("the same seed gives the same valley", one.things.keys() == other.things.keys() and one.hideout == other.hideout)
 
 
+# Every item is described in full, so that a new one cannot be left half done.
+func _test_items() -> void:
+	var fields := {
+		"tool": ["tint", "seconds", "past"], "cost": [], "batch": ["cost"], "becomes": ["cost"], "girth": ["becomes"], "tip": ["becomes"],
+		"does": ["becomes", "girth", "tip", "wish", "story"], "is_floor": ["cost", "batch"],
+		"tint": ["tool"], "seconds": ["tool"], "past": ["tool"], "wish": ["does"], "story": ["does"], "name": ["about"], "about": ["name"],
+	}  # and what goes with each of them
+	for item: int in Item.values():
+		var entry: Dictionary = Items.ALL.get(item, {})
+		var complete := entry.has("name") and entry.has("tool") != entry.has("cost")
+		for field: String in entry:
+			complete = complete and fields.has(field) and entry.has_all(fields[field])
+		_check("%s is described in full" % Item.find_key(item), complete)
+		_check("and it is made of what you gather", entry.get("cost", {}).keys().all(func(part: int) -> bool: return part in Items.materials))
+	_check("no two items share a name", Items.name.values().all(func(called: String) -> bool: return Items.name.values().count(called) == 1))
+	_check("there is a key for everything you can make", Workbench.KEYS.size() >= Items.cost.size())
+	var world := World.new(4)
+	for item: int in Items.becomes:
+		_check("what stands there is the %s you set down" % Items.name[item], world.add(Items.becomes[item], Vector2i(20, 22)).item == item)
+	_check("and a tree is not yours to take", _nearest(world, Kind.TREE).item == -1)
+
+
 func _test_chores() -> void:
 	var world := _new(1)
 	_check("you chop wood by holding the key", _gather(world, Kind.TREE, 5))
@@ -361,12 +383,12 @@ func _test_pack() -> void:
 	_store_all(world)
 	_check("the stores take only what you gathered", pack.gathered() == 0 and pack.count(Item.AXE) == 2)
 
-	for item: int in World.MATERIALS:
+	for item: int in Items.materials:
 		var took := PackedFloat32Array()
 		for tool: bool in [false, true]:
 			world = _new(1)
 			if tool:
-				world.you.pack.add(World.TOOL_OF[item])
+				world.you.pack.add(Items.tool[item])
 				world.hand = 5
 			var source := _nearest(world, World.SOURCE.find_key(item))
 			_walk(world, source.centre(), 1.0)
@@ -375,8 +397,8 @@ func _test_pack() -> void:
 			world.using = true
 			_advance_until(world, func() -> bool: return world.you.pack.count(item) == 3, 20.0)
 			took.append(world.time - from)
-		print("   3 %s: %.1f s by hand, %.1f s with the %s" % [World.ITEM_NAMES[item], took[0], took[1], World.ITEM_NAMES[World.TOOL_OF[item]]])
-		_check("the %s in your pack makes you twice as fast" % World.ITEM_NAMES[World.TOOL_OF[item]], took[0] > took[1] * 2.0)
+		print("   3 %s: %.1f s by hand, %.1f s with the %s" % [Items.name[item], took[0], took[1], Items.name[Items.tool[item]]])
+		_check("the %s in your pack makes you twice as fast" % Items.name[Items.tool[item]], took[0] > took[1] * 2.0)
 
 
 func _test_bench() -> void:
@@ -474,7 +496,7 @@ func _test_mouse() -> void:
 		_make(world, item)
 		world.you.pack.add(Item.WOOD)
 		_walk(world, world.bench.centre() + Vector2(0.0, 1.0), 0.1)
-		_check("with a %s in your hand a click opens the workbench" % World.ITEM_NAMES[item], _click(world, world.bench.centre()) and opened[0] == 1 and world.held() == item)
+		_check("with a %s in your hand a click opens the workbench" % Items.name[item], _click(world, world.bench.centre()) and opened[0] == 1 and world.held() == item)
 		_walk(world, world.stores.centre() + Vector2(0.0, 1.0), 0.1)
 		_check("and unloads at the stores", _click(world, world.stores.centre()) and world.you.pack.gathered() == 0 and world.held() == item)
 		p = world.helpers[0]
@@ -659,8 +681,8 @@ func _test_stranger() -> void:
 
 
 func _test_helpers() -> void:
-	for item: int in World.MATERIALS:
-		var tool: int = World.TOOL_OF[item]
+	for item: int in Items.materials:
+		var tool: int = Items.tool[item]
 		var world := _with_helper(10 + item)
 		var p := world.helpers[0]
 		_press_on(world, p)
@@ -673,8 +695,8 @@ func _test_helpers() -> void:
 		var before := world.store[item]
 		_advance(world, 120.0)
 		var brought := world.store[item] - before + (world.fires[0].stock if item == Item.WOOD else 0)
-		print("   %s brings %d %s in 120 s (knack: %s)" % [p.name, brought, World.ITEM_NAMES[item], World.ITEM_NAMES[p.knack]])
-		_check("they bring %s home" % World.ITEM_NAMES[item], brought >= 4)
+		print("   %s brings %d %s in 120 s (knack: %s)" % [p.name, brought, Items.name[item], Items.name[p.knack]])
+		_check("they bring %s home" % Items.name[item], brought >= 4)
 		if item == Item.WOOD:
 			_check("and keep the fire fed", world.fires[0].stock == World.FIRE_HOLDS)
 		_check("they stay out of the woods", p.pos.x < World.GLOOM_FROM)
@@ -1209,7 +1231,7 @@ func _test_anyhow() -> void:
 				var thing: Thing = world.things[tile]
 				sound = sound and tile in thing.tiles() and world.ways.is_solid(tile) == (thing.kind != Kind.DOOR)
 			for tile: Vector2i in world.floors:
-				sound = sound and (not world.things.has(tile) or World.BECOMES.values().has(world.things[tile].kind))
+				sound = sound and (not world.things.has(tile) or world.things[tile].item >= 0)
 			sound = sound and world.fires.all(func(fire: Thing) -> bool: return world.things[fire.tile] == fire) and world.building.corner == Building.NOWHERE
 			for p in world.helpers:
 				sound = sound and (p.bed == null or (world.rooms.problem(world, p.bed) == "" and p.bed != world.you.bed))
@@ -1416,7 +1438,7 @@ func _test_tired() -> void:
 func _test_evening() -> void:
 	var world := _with_helper(4)
 	var p := world.helpers[0]
-	p.loves = Kind.DRUM
+	p.loves = Item.DRUM
 	p.chore = Item.WATER
 	_give(world, 30, 10)
 	world.craft(Item.GAMES)
@@ -1453,7 +1475,7 @@ func _test_evening() -> void:
 	world.said.connect(func(_who: Person, line: String) -> void: lines.append(line))
 	_skip_to(world, 5.0)
 	_press_on(world, p)
-	_check("they tell you what they love", lines[-1] == Evenings.WISHES[Kind.DRUM] and p.has_told)
+	_check("they tell you what they love", lines[-1] == Items.wish[Item.DRUM] and p.has_told)
 	_skip_to(world, World.DAY_SECONDS - 0.5)
 	_advance(world, 1.0)
 	_check("the joy of the evening before is used up", p.joy < 0.05)
@@ -1468,7 +1490,7 @@ func _test_evening() -> void:
 	_check("where you can talk to who is next to you", world.target() == p or world.you.pos.distance_to(p.pos) > World.REACH)
 	world.you.pack.slots[world.hand] = Vector2i(Item.FIRE, 1)
 	_check("with your hands busy, you set nothing down", world.placing() == -1)
-	_check("they open up to you", _advance_until(world, func() -> bool: return p.settled, 15.0) and lines[-1] == Evenings.STORIES[Kind.DRUM])
+	_check("they open up to you", _advance_until(world, func() -> bool: return p.settled, 15.0) and lines[-1] == Items.story[Item.DRUM])
 	_check("and carry more from then on", p.pack.slots.size() == World.THEIR_ROOM + World.EXTRA_ROOM)
 	_advance_until(world, func() -> bool: return world.phase() == World.Phase.NIGHT, World.DUSK_SECONDS)
 	_check("a whole evening makes your lantern burn much longer", world.lantern_lasts() > World.LANTERN_SECONDS * 1.3)
@@ -1479,7 +1501,7 @@ func _test_evening() -> void:
 
 	world.helpers.append(Folk.new(RandomNumberGenerator.new()).meet(p.pos))
 	var third := world.helpers[1]
-	third.loves = Kind.DRUM
+	third.loves = Item.DRUM
 	third.camp = Vector2(22.5, 21.5)
 	_skip_to(world, World.DAY_SECONDS - 0.5)
 	_advance(world, 25.0)
@@ -1487,7 +1509,7 @@ func _test_evening() -> void:
 	_check("and there is a seat left for you", world.evenings.free_chair(world, drum, world.you) >= 0)
 
 	var brought := {}
-	for loves: int in [-1, Kind.GAMES, Kind.DRUM]:  # no pastime at all, one they like, and the one they love
+	for loves: int in [-1, Item.GAMES, Item.DRUM]:  # no pastime at all, one they like, and the one they love
 		world = _with_helper(4)
 		_give(world, 30, 10)
 		world.helpers[0].loves = loves
@@ -1497,14 +1519,14 @@ func _test_evening() -> void:
 			_click(world, Vector2(21.5, 25.5))
 		brought[loves] = _watch_a_day(world)[2]
 	print("   water in a day: %d with no pastime, %d after one they like, %d after the one they love" % brought.values())
-	_check("a good evening gets more done", brought[Kind.GAMES] > brought[-1] and brought[Kind.DRUM] > brought[Kind.GAMES])
+	_check("a good evening gets more done", brought[Item.GAMES] > brought[-1] and brought[Item.DRUM] > brought[Item.GAMES])
 
 
 func _test_rec() -> void:
 	var world := _with_helper(4)
 	var p := world.helpers[0]
 	p.sleeps_out = true
-	p.loves = Kind.DRUM
+	p.loves = Item.DRUM
 	p.chore = Item.WATER
 	var inside := Rect2i(_plot(world, Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
 	var upper := inside.position + Vector2i(1, 0)
@@ -1532,7 +1554,7 @@ func _test_rec() -> void:
 	var drum := _place(world, Kind.DRUM, _plot(world, Vector2i(3, 2)) + Vector2i(1, 0))
 	world.evenings.choose(world, p)
 	_check("but not if what they love is outside", p.spot == drum)
-	p.loves = Kind.FLOWERS
+	p.loves = Item.FLOWERS
 	world.evenings.choose(world, p)
 	_check("and best of all is what they love, inside", p.spot == flowers and p.spot != outside)
 	p.spot = null
@@ -1558,7 +1580,7 @@ func _test_rec() -> void:
 	# What it is worth: a day's water after an evening outside and one in a rec room, the same way from home.
 	var brought := {}
 	for snug: bool in [false, true]:
-		for loves: int in [Kind.GAMES, Kind.DRUM]:
+		for loves: int in [Item.GAMES, Item.DRUM]:
 			world = _with_helper(4)
 			world.helpers[0].sleeps_out = true
 			world.helpers[0].loves = loves
@@ -1568,9 +1590,9 @@ func _test_rec() -> void:
 				_room(world, inside)
 			var day := _watch_a_day(world)
 			brought[[snug, loves]] = day[2]
-			_check("they get all the joy there is to have", is_equal_approx(day[3], (Evenings.SNUG if snug else 1.0) * (1.0 if loves == Kind.DRUM else Evenings.LIKED)))
-			print("   %s, %s: joy %.2f, %d water the next day" % ["in a rec room" if snug else "outside", "what they love" if loves == Kind.DRUM else "something they like", day[3], day[2]])
-	_check("a rec room gets more done", brought[[true, Kind.GAMES]] > brought[[false, Kind.GAMES]] and brought[[true, Kind.DRUM]] > brought[[false, Kind.DRUM]])
+			_check("they get all the joy there is to have", is_equal_approx(day[3], (Evenings.SNUG if snug else 1.0) * (1.0 if loves == Item.DRUM else Evenings.LIKED)))
+			print("   %s, %s: joy %.2f, %d water the next day" % ["in a rec room" if snug else "outside", "what they love" if loves == Item.DRUM else "something they like", day[3], day[2]])
+	_check("a rec room gets more done", brought[[true, Item.GAMES]] > brought[[false, Item.GAMES]] and brought[[true, Item.DRUM]] > brought[[false, Item.DRUM]])
 
 
 func _test_month1() -> void:

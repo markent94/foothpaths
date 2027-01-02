@@ -4,7 +4,7 @@ extends PanelContainer
 
 signal chosen(item: int)
 
-const KEYS := {  # in the order of World.COSTS, and what stands on them
+const KEYS := {  # in the order of Items.cost, and what stands on them
 	KEY_1: "1", KEY_2: "2", KEY_3: "3", KEY_4: "4", KEY_5: "5", KEY_6: "6",
 	KEY_7: "7", KEY_8: "8", KEY_9: "9", KEY_0: "0", KEY_MINUS: "-", KEY_EQUAL: "=",
 	KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]",
@@ -48,18 +48,18 @@ class Recipe:
 		draw_style_box(Look.flat(Look.CREAM if possible else Look.CREAM_DIM, Color.TRANSPARENT, 4), Rect2(10, 11, 22, 22))
 		draw_string(Look.bold(), Vector2(10, 27), _key, HORIZONTAL_ALIGNMENT_CENTER, 22, 15, Look.INK)
 		Icons.item(self, item, Vector2(44, 6), 32.0)
-		var many := " x%d" % _world.batch(item) if World.MAKES.has(item) else ""
-		var title := World.ITEM_NAMES[item].capitalize() + many
+		var many := " x%d" % _world.batch(item) if item in Items.batch else ""
+		var title: String = Items.name[item].capitalize() + many
 		draw_string(Look.bold(), Vector2(88, 19), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 		var carried := _world.you.pack.count(item)
 		if carried > 0:
 			var x_after := 98.0 + Look.bold().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 			draw_string(Look.bold(), Vector2(x_after, 19), "%d in your pack" % carried, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.BLAZE)
-		draw_string(Look.regular(), Vector2(88, 36), Hints.ABOUT[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
+		draw_string(Look.regular(), Vector2(88, 36), Items.about[item], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.CREAM_DIM)
 		if _world.kept.has(item):
 			draw_string(Look.bold(), Vector2(0, 20), "Take out, %d put away" % _world.kept[item], HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 12.0, 14, Look.BLAZE)
 			return
-		var cost: Dictionary = World.COSTS[item]
+		var cost: Dictionary = Items.cost[item]
 		var x := SIZE.x - cost.size() * 50.0
 		for material: int in cost:
 			Icons.item(self, material, Vector2(x, 5), 18.0)
@@ -82,7 +82,7 @@ func _init(world: World) -> void:
 	columns.add_theme_constant_override("h_separation", 8)
 	columns.add_theme_constant_override("v_separation", 5)
 	lines.add_child(columns)
-	var items := World.COSTS.keys()
+	var items := Items.cost.keys()
 	@warning_ignore("integer_division")
 	var half := items.size() / 2
 	for k in items.size():

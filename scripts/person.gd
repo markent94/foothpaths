@@ -28,7 +28,7 @@ var has_refused := false  # have they told you so
 var goal: Thing  # what they are on their way to gather from
 var barred: Array[Thing] = []  # what they found no way to, until something changes
 var met := false  # have you two spoken yet
-var loves := -1  # the pastime they like most, as a World.Kind
+var loves := -1  # the pastime they like most, as a World.Item
 var has_told := false  # do you know which
 var settled := false  # have you two sat down at it together
 var joy := 0.0  # how good their last evening was: 1 for a full one outdoors, and more in a rec room

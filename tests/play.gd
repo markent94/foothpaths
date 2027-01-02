@@ -136,7 +136,7 @@ func _make(number: int, snap := "", many := 1) -> void:
 
 
 func _held() -> String:
-	return World.ITEM_NAMES[_world.held()] if _world.held() >= 0 else "nothing"
+	return Items.name[_world.held()] if _world.held() >= 0 else "nothing"
 
 
 func _face(dir: Vector2) -> void:
@@ -390,7 +390,7 @@ func _play_second() -> void:
 	await _tap(KEY_E)
 	await _wait(func() -> bool: return _world.you.doing != World.Doing.ASLEEP, 300.0)
 	var bram: Person = _world.helpers[0]
-	_note("knack of %s: %s" % [bram.name, World.ITEM_NAMES[bram.knack]])
+	_note("knack of %s: %s" % [bram.name, Items.name[bram.knack]])
 	await _walk(bram.pos, 1.0)
 	await _tap(KEY_E)
 	await _shot("14_talk")
@@ -533,7 +533,7 @@ func _play_evening() -> void:
 	await _walk(p.pos, 0.9)
 	await _tap(KEY_E)
 	await _shot("51_wish")
-	_note("%s loves %s" % [p.name, Hints._name_of(p.loves)])
+	_note("%s loves %s" % [p.name, Items.name[p.loves]])
 	await _wait(func() -> bool: return false, 1.0)
 	await _hint("52_hint_make")
 	await _walk(_world.bench.centre() + Vector2(0.4, 1.0), 0.2)
@@ -639,7 +639,7 @@ func _play_rec() -> void:
 		_world.helpers[k].has_told = true
 		_world.helpers[k].settled = true
 		_world.helpers[k].sleeps_out = true
-		_world.helpers[k].loves = [World.Kind.DRUM, World.Kind.GAMES][k]
+		_world.helpers[k].loves = [World.Item.DRUM, World.Item.GAMES][k]
 	_world.you.pack.add(World.Item.LANTERN)
 	var inside := Rect2i(_open_ground(Vector2i(5, 6)) + Vector2i.ONE, Vector2i(3, 4))
 	await _make(8)

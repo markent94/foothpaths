@@ -89,7 +89,7 @@ func _fill(things: Dictionary, from: Vector2i, seen: Dictionary) -> void:
 		var thing: Thing = things.get(tile)
 		if room.tiles.size() > MOST or seen.has(tile) or (thing != null and thing.kind in [World.Kind.POND, World.Kind.THICKET]):
 			closed = false
-		if thing != null and thing.kind in Evenings.DOES:
+		if thing != null and thing.item in Items.does:
 			room.pastimes += 1
 		for y in range(-1, 2):
 			for x in range(-1, 2):

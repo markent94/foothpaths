@@ -130,7 +130,7 @@ func _on_start(woman: bool) -> void:
 # The keys along the top row pick something to make. Closing the list, or walking off, lets time go on.
 func _press_at_bench(key: Key) -> void:
 	if Workbench.KEYS.has(key):
-		_on_chosen(World.COSTS.keys()[Workbench.KEYS.keys().find(key)])
+		_on_chosen(Items.cost.keys()[Workbench.KEYS.keys().find(key)])
 	elif key in [KEY_E, KEY_ESCAPE] or MOVES.has(key):
 		_hud.bench.hide()
 
